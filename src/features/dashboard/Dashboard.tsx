@@ -324,10 +324,21 @@ export const Dashboard: React.FC = () => {
                       {truncatePath(item.path)}
                     </td>
                     <td className="py-3 px-4 text-right font-mono font-semibold text-white">
-                      {formatBytes(item.size)}
+                      {item.size === null ? (
+                        <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-indigo-500/10 border border-indigo-500/25 text-indigo-400 text-3xs font-medium animate-pulse">
+                          <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-ping" />
+                          Calculating...
+                        </div>
+                      ) : (
+                        formatBytes(item.size)
+                      )}
                     </td>
                     <td className="py-3 px-4 text-right text-muted-foreground font-mono">
-                      {item.lastModified}
+                      {item.lastModified === null ? (
+                        <span className="text-muted-foreground/40 italic">pending...</span>
+                      ) : (
+                        item.lastModified
+                      )}
                     </td>
                   </tr>
                 ))}

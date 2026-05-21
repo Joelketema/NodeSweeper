@@ -1,9 +1,10 @@
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 use tauri::{AppHandle, Emitter, State};
 use serde::Serialize;
+use walkdir::WalkDir;
 
 #[derive(Default)]
 pub struct ScanState {
@@ -11,18 +12,32 @@ pub struct ScanState {
     pub is_running: Arc<AtomicBool>,
 }
 
+#[allow(non_snake_case)]
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ScannedItemPayload {
     id: String,
     path: String,
-    project_name: String,
-    size: u64,
-    last_modified: String,
+    projectName: String,
+    size: Option<u64>,
+    fileCount: Option<u64>,
+    lastModified: Option<String>,
     checked: bool,
     deleted: bool,
 }
 
+#[allow(non_snake_case)]
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct EnrichedItemPayload {
+    id: String,
+    path: String,
+    size: u64,
+    fileCount: u64,
+    lastModified: String,
+}
+
+#[allow(non_snake_case)]
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ScanProgressPayload {
@@ -30,8 +45,11 @@ struct ScanProgressPayload {
     spaceReclaimable: u64,
     elapsedTimeMs: u64,
     currentScanningPath: String,
+    dirsScannedPerSec: u64,
+    nodeModulesFoundPerSec: u64,
 }
 
+#[allow(non_snake_case)]
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ScanFinishedPayload {
@@ -127,151 +145,210 @@ fn get_folder_stats(dir_path: &Path, is_cancelled: &Arc<AtomicBool>) -> Option<F
     })
 }
 
-async fn run_filesystem_scan(
+fn is_ignored(name: &str) -> bool {
+    name == "Windows"
+        || name == "Program Files"
+        || name == "Program Files (x86)"
+        || name == "AppData"
+        || name == ".git"
+        || name == "dist"
+        || name == "build"
+        || name == "target"
+}
+
+fn run_filesystem_scan(
     app: AppHandle,
     search_roots: Vec<String>,
     exclusions: Vec<String>,
     is_cancelled: Arc<AtomicBool>,
     is_running: Arc<AtomicBool>,
 ) {
+    let active_roots_counter = Arc::new(AtomicUsize::new(search_roots.len()));
     let start_time = std::time::Instant::now();
-    let mut total_folders_scanned = 0;
-    let mut total_space_reclaimable = 0;
-    
-    let exclusion_paths: Vec<PathBuf> = exclusions.iter()
-        .map(|s| PathBuf::from(s.trim()))
-        .collect();
 
-    let mut stack: Vec<PathBuf> = Vec::new();
+    // Atomic stats for live progressive updates
+    let total_folders_scanned = Arc::new(AtomicU64::new(0));
+    let total_node_modules_found = Arc::new(AtomicU64::new(0));
+    let space_reclaimable = Arc::new(AtomicU64::new(0));
+    let item_counter = Arc::new(AtomicU64::new(0));
+
+    let exclusion_paths: Arc<Vec<PathBuf>> = Arc::new(
+        exclusions.iter()
+            .map(|s| PathBuf::from(s.trim()))
+            .collect()
+    );
+
     for root in search_roots {
-        let root_path = PathBuf::from(root.trim());
-        if root_path.exists() && root_path.is_dir() {
-            stack.push(root_path);
-        }
-    }
+        let app_handle = app.clone();
+        let is_cancelled_task = is_cancelled.clone();
+        let is_running_task = is_running.clone();
+        let active_counter = active_roots_counter.clone();
+        
+        let folders_scanned = total_folders_scanned.clone();
+        let node_modules_found = total_node_modules_found.clone();
+        let reclaimable = space_reclaimable.clone();
+        let item_idx = item_counter.clone();
+        
+        let exclusions_cloned = exclusion_paths.clone();
+        let root_trimmed = root.trim().to_string();
 
-    let mut last_progress_emit = std::time::Instant::now();
-    let mut item_counter = 0;
-
-    while let Some(current_dir) = stack.pop() {
-        if is_cancelled.load(Ordering::Relaxed) {
-            let _ = app.emit("scan_finished", ScanFinishedPayload {
-                status: "cancelled".to_string(),
-                errorMessage: None,
-            });
-            is_running.store(false, Ordering::SeqCst);
-            return;
-        }
-
-        if last_progress_emit.elapsed().as_millis() > 120 {
-            tokio::task::yield_now().await;
-            
-            let _ = app.emit("scan_progress", ScanProgressPayload {
-                totalFoldersScanned: total_folders_scanned,
-                spaceReclaimable: total_space_reclaimable,
-                elapsedTimeMs: start_time.elapsed().as_millis() as u64,
-                currentScanningPath: current_dir.to_string_lossy().to_string(),
-            });
-            last_progress_emit = std::time::Instant::now();
-        }
-
-        if let Ok(entries) = std::fs::read_dir(&current_dir) {
-            for entry in entries.flatten() {
-                if is_cancelled.load(Ordering::Relaxed) {
-                    break;
+        tauri::async_runtime::spawn_blocking(move || {
+            let root_path = PathBuf::from(&root_trimmed);
+            if !root_path.exists() || !root_path.is_dir() {
+                let remaining = active_counter.fetch_sub(1, Ordering::SeqCst);
+                if remaining == 1 && !is_cancelled_task.load(Ordering::Relaxed) {
+                    let _ = app_handle.emit("scan_finished", ScanFinishedPayload {
+                        status: "completed".to_string(),
+                        errorMessage: None,
+                    });
+                    is_running_task.store(false, Ordering::SeqCst);
                 }
+                return;
+            }
 
-                let path = entry.path();
-                
-                if let Ok(file_type) = entry.file_type() {
-                    if file_type.is_symlink() {
-                        continue;
-                    }
-                }
+            let mut last_progress_emit = std::time::Instant::now();
 
-                if let Ok(metadata) = entry.metadata() {
-                    let is_dir = metadata.is_dir();
-                    if !is_dir {
-                        continue;
-                    }
-
-                    if let Some(name_os) = path.file_name() {
-                        if let Some(name) = name_os.to_str() {
-                            if name == "Windows" 
-                                || name == "Program Files" 
-                                || name == "Program Files (x86)" 
-                                || name == "AppData" 
-                                || name == ".git" 
-                                || name == "dist" 
-                                || name == "build"
-                                || name == "target"
-                            {
-                                continue;
-                            }
-
-                            if name == "node_modules" {
-                                total_folders_scanned += 1;
-                                
-                                if let Some(stats) = get_folder_stats(&path, &is_cancelled) {
-                                    item_counter += 1;
-                                    total_space_reclaimable += stats.total_size;
-
-                                    let project_name = path.parent()
-                                        .and_then(|p| p.file_name())
-                                        .and_then(|s| s.to_str())
-                                        .unwrap_or("Unknown Project")
-                                        .to_string();
-
-                                    let last_mod_secs = stats.last_modified
-                                        .duration_since(SystemTime::UNIX_EPOCH)
-                                        .unwrap_or_default()
-                                        .as_secs();
-
-                                    let payload = ScannedItemPayload {
-                                        id: format!("item-{}", item_counter),
-                                        path: path.to_string_lossy().to_string(),
-                                        project_name,
-                                        size: stats.total_size,
-                                        last_modified: format_timestamp(last_mod_secs),
-                                        checked: true,
-                                        deleted: false,
-                                    };
-
-                                    let _ = app.emit("scan_match", payload);
-                                }
-                                
-                                continue;
-                            }
+            let exclusions_filter = exclusions_cloned.clone();
+            let mut walker = WalkDir::new(&root_path)
+                .min_depth(1)
+                .into_iter()
+                .filter_entry(move |entry| {
+                    let path = entry.path();
+                    if let Some(name) = path.file_name().and_then(|s| s.to_str()) {
+                        if is_ignored(name) {
+                            return false; // Prune OS and build folders immediately
                         }
                     }
-
-                    let is_excluded = exclusion_paths.iter().any(|ex| {
+                    
+                    let is_excluded = exclusions_filter.iter().any(|ex| {
                         path.starts_with(ex) || path == *ex
                     });
                     if is_excluded {
-                        continue;
+                        return false; // Prune exclusions
+                    }
+                    
+                    true
+                });
+
+            loop {
+                if is_cancelled_task.load(Ordering::Relaxed) {
+                    return; // Exit task immediately on cancellation
+                }
+
+                let entry_opt = walker.next();
+                if entry_opt.is_none() {
+                    break;
+                }
+
+                let entry_res = entry_opt.unwrap();
+                if let Ok(entry) = entry_res {
+                    let path = entry.path();
+                    folders_scanned.fetch_add(1, Ordering::Relaxed);
+
+                    // Periodically emit scanning metrics (every 100ms)
+                    if last_progress_emit.elapsed().as_millis() > 100 {
+                        let elapsed_sec = start_time.elapsed().as_secs();
+                        let elapsed_ms = start_time.elapsed().as_millis() as u64;
+                        let folders = folders_scanned.load(Ordering::Relaxed);
+                        let dirs_per_sec = if elapsed_sec > 0 { folders / elapsed_sec } else { folders * 10 };
+                        let found = node_modules_found.load(Ordering::Relaxed);
+                        let found_per_sec = if elapsed_sec > 0 { found / elapsed_sec } else { found };
+
+                        let _ = app_handle.emit("scan_progress", ScanProgressPayload {
+                            totalFoldersScanned: folders,
+                            spaceReclaimable: reclaimable.load(Ordering::Relaxed),
+                            elapsedTimeMs: elapsed_ms,
+                            currentScanningPath: path.to_string_lossy().to_string(),
+                            dirsScannedPerSec: dirs_per_sec,
+                            nodeModulesFoundPerSec: found_per_sec,
+                        });
+                        last_progress_emit = std::time::Instant::now();
                     }
 
-                    total_folders_scanned += 1;
-                    stack.push(path);
+                    if entry.file_name() == "node_modules" {
+                        node_modules_found.fetch_add(1, Ordering::Relaxed);
+                        let current_id_val = item_idx.fetch_add(1, Ordering::SeqCst) + 1;
+                        let current_id = format!("item-{}", current_id_val);
+
+                        let project_name = path.parent()
+                            .and_then(|p| p.file_name())
+                            .and_then(|s| s.to_str())
+                            .unwrap_or("Unknown Project")
+                            .to_string();
+
+                        // Immediate Discover Match Emit (Phase 1)
+                        let payload = ScannedItemPayload {
+                            id: current_id.clone(),
+                            path: path.to_string_lossy().to_string(),
+                            projectName: project_name,
+                            size: None,           // Loading placeholder
+                            fileCount: None,      // Loading placeholder
+                            lastModified: None,   // Loading placeholder
+                            checked: true,
+                            deleted: false,
+                        };
+                        let _ = app_handle.emit("scan_match", payload);
+
+                        // Skip recursing inside node_modules
+                        walker.skip_current_dir();
+
+                        // Background Enrichment Worker Spawn (Phase 2)
+                        let app_enrich = app_handle.clone();
+                        let path_enrich = path.to_path_buf();
+                        let id_enrich = current_id;
+                        let is_cancelled_enrich = is_cancelled_task.clone();
+                        let reclaimable_enrich = reclaimable.clone();
+
+                        tauri::async_runtime::spawn_blocking(move || {
+                            if is_cancelled_enrich.load(Ordering::Relaxed) {
+                                return;
+                            }
+
+                            if let Some(stats) = get_folder_stats(&path_enrich, &is_cancelled_enrich) {
+                                reclaimable_enrich.fetch_add(stats.total_size, Ordering::SeqCst);
+
+                                let last_mod_secs = stats.last_modified
+                                    .duration_since(SystemTime::UNIX_EPOCH)
+                                    .unwrap_or_default()
+                                    .as_secs();
+
+                                let enrich_payload = EnrichedItemPayload {
+                                    id: id_enrich,
+                                    path: path_enrich.to_string_lossy().to_string(),
+                                    size: stats.total_size,
+                                    fileCount: stats.file_count,
+                                    lastModified: format_timestamp(last_mod_secs),
+                                };
+
+                                let _ = app_enrich.emit("scan_enrich", enrich_payload);
+                            }
+                        });
+                    }
                 }
             }
-        }
+
+            let remaining = active_counter.fetch_sub(1, Ordering::SeqCst);
+            if remaining == 1 && !is_cancelled_task.load(Ordering::Relaxed) {
+                let folders = folders_scanned.load(Ordering::Relaxed);
+                let elapsed_ms = start_time.elapsed().as_millis() as u64;
+
+                let _ = app_handle.emit("scan_progress", ScanProgressPayload {
+                    totalFoldersScanned: folders,
+                    spaceReclaimable: reclaimable.load(Ordering::Relaxed),
+                    elapsedTimeMs: elapsed_ms,
+                    currentScanningPath: "Scan complete.".to_string(),
+                    dirsScannedPerSec: 0,
+                    nodeModulesFoundPerSec: 0,
+                });
+
+                let _ = app_handle.emit("scan_finished", ScanFinishedPayload {
+                    status: "completed".to_string(),
+                    errorMessage: None,
+                });
+                is_running_task.store(false, Ordering::SeqCst);
+            }
+        });
     }
-
-    let _ = app.emit("scan_progress", ScanProgressPayload {
-        totalFoldersScanned: total_folders_scanned,
-        spaceReclaimable: total_space_reclaimable,
-        elapsedTimeMs: start_time.elapsed().as_millis() as u64,
-        currentScanningPath: "Scan complete.".to_string(),
-    });
-
-    let _ = app.emit("scan_finished", ScanFinishedPayload {
-        status: "completed".to_string(),
-        errorMessage: None,
-    });
-
-    is_running.store(false, Ordering::SeqCst);
 }
 
 #[tauri::command]
@@ -291,17 +368,20 @@ fn start_scan(
     let is_cancelled = state.is_cancelled.clone();
     let is_running = state.is_running.clone();
 
-    tauri::async_runtime::spawn(async move {
-        run_filesystem_scan(app, search_roots, exclusions, is_cancelled, is_running).await;
-    });
+    run_filesystem_scan(app, search_roots, exclusions, is_cancelled, is_running);
 
     Ok(())
 }
 
 #[tauri::command]
-fn cancel_scan(state: State<'_, ScanState>) -> Result<(), String> {
+fn cancel_scan(app: AppHandle, state: State<'_, ScanState>) -> Result<(), String> {
     if state.is_running.load(Ordering::Relaxed) {
         state.is_cancelled.store(true, Ordering::SeqCst);
+        let _ = app.emit("scan_finished", ScanFinishedPayload {
+            status: "cancelled".to_string(),
+            errorMessage: None,
+        });
+        state.is_running.store(false, Ordering::SeqCst);
     }
     Ok(())
 }

@@ -8,8 +8,9 @@ export interface ScannedItem {
   id: string;
   path: string;
   projectName: string;
-  size: number; // in bytes
-  lastModified: string;
+  size: number | null; // in bytes (can be null for loading placeholders)
+  fileCount: number | null; // (can be null for loading placeholders)
+  lastModified: string | null;
   checked: boolean;
   deleted: boolean;
 }
@@ -52,6 +53,13 @@ interface ScannerState {
 
   // Tauri Event Bridge updates
   addScannedItem: (item: ScannedItem) => void;
+  enrichScannedItem: (payload: {
+    id: string;
+    path: string;
+    size: number;
+    fileCount: number;
+    lastModified: string;
+  }) => void;
   updateScanProgress: (
     totalFoldersScanned: number,
     spaceReclaimable: number,
@@ -118,7 +126,7 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
       const nextItems = [...state.items, item];
       const nextReclaimable = nextItems
         .filter((i) => i.checked && !i.deleted)
-        .reduce((acc, curr) => acc + curr.size, 0);
+        .reduce((acc, curr) => acc + (curr.size ?? 0), 0);
 
       return {
         items: nextItems,
@@ -128,8 +136,49 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
         },
         logs: [
           ...state.logs,
-          `[FOUND] node_modules detected in: ${item.path} (${(item.size / (1024 * 1024)).toFixed(1)} MB)`
+          `[FOUND] node_modules detected in: ${item.path} (Analyzing size...)`
         ],
+      };
+    });
+  },
+
+  enrichScannedItem: (payload: {
+    id: string;
+    path: string;
+    size: number;
+    fileCount: number;
+    lastModified: string;
+  }) => {
+    set((state) => {
+      const nextItems = state.items.map((item) =>
+        item.id === payload.id
+          ? {
+              ...item,
+              size: payload.size,
+              fileCount: payload.fileCount,
+              lastModified: payload.lastModified,
+            }
+          : item
+      );
+      const nextReclaimable = nextItems
+        .filter((i) => i.checked && !i.deleted)
+        .reduce((acc, curr) => acc + (curr.size ?? 0), 0);
+
+      const nextLogs = [
+        ...state.logs,
+        `[FOUND] Size calculated for ${payload.path}: ${(payload.size / (1024 * 1024)).toFixed(1)} MB (${payload.fileCount} files)`
+      ];
+      if (nextLogs.length > 300) {
+        nextLogs.shift();
+      }
+
+      return {
+        items: nextItems,
+        stats: {
+          ...state.stats,
+          spaceReclaimable: nextReclaimable,
+        },
+        logs: nextLogs,
       };
     });
   },
@@ -167,7 +216,7 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
     set((state) => {
       const finalReclaimable = state.items
         .filter((i) => i.checked && !i.deleted)
-        .reduce((acc, curr) => acc + curr.size, 0);
+        .reduce((acc, curr) => acc + (curr.size ?? 0), 0);
 
       let summary = "";
       if (status === "completed") {
@@ -265,6 +314,7 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
             path: match.path,
             projectName: match.name,
             size: match.size,
+            fileCount: Math.floor(Math.random() * 2500) + 100,
             lastModified: match.lastModified,
             checked: true,
             deleted: false,
@@ -274,7 +324,7 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
             const nextItems = [...state.items, newItem];
             const nextReclaimable = nextItems
               .filter(i => i.checked && !i.deleted)
-              .reduce((acc, curr) => acc + curr.size, 0);
+              .reduce((acc, curr) => acc + (curr.size ?? 0), 0);
 
             return {
               items: nextItems,
@@ -310,7 +360,7 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
         set((state) => {
           const finalReclaimable = state.items
             .filter(i => i.checked && !i.deleted)
-            .reduce((acc, curr) => acc + curr.size, 0);
+            .reduce((acc, curr) => acc + (curr.size ?? 0), 0);
 
           return {
             status: "completed",
@@ -402,7 +452,7 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
       );
       const nextReclaimable = nextItems
         .filter((i) => i.checked && !i.deleted)
-        .reduce((acc, curr) => acc + curr.size, 0);
+        .reduce((acc, curr) => acc + (curr.size ?? 0), 0);
 
       return {
         items: nextItems,
@@ -421,7 +471,7 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
       );
       const nextReclaimable = nextItems
         .filter((i) => i.checked && !i.deleted)
-        .reduce((acc, curr) => acc + curr.size, 0);
+        .reduce((acc, curr) => acc + (curr.size ?? 0), 0);
 
       return {
         items: nextItems,
@@ -461,7 +511,7 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
               i.id === item.id ? { ...i, deleted: true, checked: false } : i
             );
             
-            const freedBytes = state.settings.dryRun ? 0 : item.size;
+            const freedBytes = state.settings.dryRun ? 0 : (item.size ?? 0);
             
             return {
               items: nextItems,
@@ -470,13 +520,13 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
                 spaceCleaned: state.stats.spaceCleaned + freedBytes,
                 spaceReclaimable: nextItems
                   .filter((i) => i.checked && !i.deleted)
-                  .reduce((acc, curr) => acc + curr.size, 0),
+                  .reduce((acc, curr) => acc + (curr.size ?? 0), 0),
               },
               logs: [
                 ...state.logs,
                 state.settings.dryRun
-                  ? `[DRY-RUN] Would delete: ${item.path} (Bypassed: freed simulated ${(item.size / (1024 * 1024)).toFixed(1)} MB)`
-                  : `[DELETING] Safe removal of: ${item.path}... done. (Freed ${(item.size / (1024 * 1024)).toFixed(1)} MB)`
+                  ? `[DRY-RUN] Would delete: ${item.path} (Bypassed: freed simulated ${((item.size ?? 0) / (1024 * 1024)).toFixed(1)} MB)`
+                  : `[DELETING] Safe removal of: ${item.path}... done. (Freed ${((item.size ?? 0) / (1024 * 1024)).toFixed(1)} MB)`
               ],
             };
           });
@@ -532,6 +582,11 @@ export const setupScannerListeners = async () => {
     // Listen for 'scan_match' event
     await listen<ScannedItem>("scan_match", (event) => {
       useScannerStore.getState().addScannedItem(event.payload);
+    });
+
+    // Listen for 'scan_enrich' event
+    await listen<any>("scan_enrich", (event) => {
+      useScannerStore.getState().enrichScannedItem(event.payload);
     });
 
     // Listen for 'scan_progress' event
