@@ -39,7 +39,7 @@ interface ScannerState {
   logs: string[];
   
   // Actions
-  startScan: () => void;
+  startScan: (specificRoots?: string[]) => void;
   pauseScan: () => void;
   stopScan: () => void;
   resetScan: () => void;
@@ -51,7 +51,12 @@ interface ScannerState {
   updateSettings: (settings: Partial<ScanSettings>) => void;
   clearLogs: () => void;
 
-  // Tauri Event Bridge updates
+  // Persistence Actions
+  loadSearchRoots: () => Promise<void>;
+  addSearchRoot: (path: string) => Promise<void>;
+  removeSearchRoot: (path: string) => Promise<void>;
+
+  // Tauri Event Bridge updates (single updates)
   addScannedItem: (item: ScannedItem) => void;
   enrichScannedItem: (payload: {
     id: string;
@@ -60,6 +65,17 @@ interface ScannerState {
     fileCount: number;
     lastModified: string;
   }) => void;
+  
+  // Tauri Event Bridge updates (batch updates)
+  addScannedItemsBatch: (items: ScannedItem[]) => void;
+  enrichScannedItemsBatch: (payloads: {
+    id: string;
+    path: string;
+    size: number;
+    fileCount: number;
+    lastModified: string;
+  }[]) => void;
+
   updateScanProgress: (
     totalFoldersScanned: number,
     spaceReclaimable: number,
@@ -142,6 +158,38 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
     });
   },
 
+  addScannedItemsBatch: (newItems: ScannedItem[]) => {
+    set((state) => {
+      const uniqueNewItems = newItems.filter(
+        (item) => !state.items.some((i) => i.path === item.path)
+      );
+      if (uniqueNewItems.length === 0) return state;
+
+      const nextItems = [...state.items, ...uniqueNewItems];
+      const nextReclaimable = nextItems
+        .filter((i) => i.checked && !i.deleted)
+        .reduce((acc, curr) => acc + (curr.size ?? 0), 0);
+
+      const foundLogs = uniqueNewItems.map(
+        (item) => `[FOUND] node_modules detected in: ${item.path} (Analyzing size...)`
+      );
+      
+      const nextLogs = [...state.logs, ...foundLogs];
+      if (nextLogs.length > 300) {
+        nextLogs.splice(0, nextLogs.length - 300);
+      }
+
+      return {
+        items: nextItems,
+        stats: {
+          ...state.stats,
+          spaceReclaimable: nextReclaimable,
+        },
+        logs: nextLogs,
+      };
+    });
+  },
+
   enrichScannedItem: (payload: {
     id: string;
     path: string;
@@ -170,6 +218,54 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
       ];
       if (nextLogs.length > 300) {
         nextLogs.shift();
+      }
+
+      return {
+        items: nextItems,
+        stats: {
+          ...state.stats,
+          spaceReclaimable: nextReclaimable,
+        },
+        logs: nextLogs,
+      };
+    });
+  },
+
+  enrichScannedItemsBatch: (payloads: {
+    id: string;
+    path: string;
+    size: number;
+    fileCount: number;
+    lastModified: string;
+  }[]) => {
+    set((state) => {
+      const payloadMap = new Map(payloads.map((p) => [p.id, p]));
+      
+      const nextItems = state.items.map((item) => {
+        const payload = payloadMap.get(item.id);
+        if (payload) {
+          return {
+            ...item,
+            size: payload.size,
+            fileCount: payload.fileCount,
+            lastModified: payload.lastModified,
+          };
+        }
+        return item;
+      });
+
+      const nextReclaimable = nextItems
+        .filter((i) => i.checked && !i.deleted)
+        .reduce((acc, curr) => acc + (curr.size ?? 0), 0);
+
+      const enrichLogs = payloads.map(
+        (payload) =>
+          `[FOUND] Size calculated for ${payload.path}: ${(payload.size / (1024 * 1024)).toFixed(1)} MB (${payload.fileCount} files)`
+      );
+
+      const nextLogs = [...state.logs, ...enrichLogs];
+      if (nextLogs.length > 300) {
+        nextLogs.splice(0, nextLogs.length - 300);
       }
 
       return {
@@ -236,10 +332,71 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
     });
   },
 
-  startScan: () => {
+  loadSearchRoots: async () => {
+    if (isTauri()) {
+      try {
+        const roots = await invoke<string[]>("load_search_roots");
+        if (roots && roots.length > 0) {
+          set((state) => ({
+            settings: {
+              ...state.settings,
+              searchRoots: roots,
+            },
+          }));
+        }
+      } catch (err) {
+        console.error("Failed to load search roots from native config:", err);
+      }
+    }
+  },
+
+  addSearchRoot: async (path: string) => {
+    if (!path) return;
+    const { settings } = get();
+    if (settings.searchRoots.includes(path)) return;
+    const nextRoots = [...settings.searchRoots, path];
+    set((state) => ({
+      settings: {
+        ...state.settings,
+        searchRoots: nextRoots,
+      },
+      logs: [...state.logs, `[SYSTEM] Added search root: ${path}`],
+    }));
+
+    if (isTauri()) {
+      try {
+        await invoke("save_search_roots", { roots: nextRoots });
+      } catch (err) {
+        console.error("Failed to persist added search root:", err);
+      }
+    }
+  },
+
+  removeSearchRoot: async (path: string) => {
+    const { settings } = get();
+    const nextRoots = settings.searchRoots.filter((r) => r !== path);
+    set((state) => ({
+      settings: {
+        ...state.settings,
+        searchRoots: nextRoots,
+      },
+      logs: [...state.logs, `[SYSTEM] Removed search root: ${path}`],
+    }));
+
+    if (isTauri()) {
+      try {
+        await invoke("save_search_roots", { roots: nextRoots });
+      } catch (err) {
+        console.error("Failed to persist removed search root:", err);
+      }
+    }
+  },
+
+  startScan: (specificRoots?: string[]) => {
     // 1. Hook up to native Tauri backend if running inside Tauri
     if (isTauri()) {
       const { settings, exclusions } = get();
+      const targets = specificRoots || settings.searchRoots;
       
       set({
         status: "scanning",
@@ -252,13 +409,13 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
         },
         logs: [
           "[SYSTEM] Initializing high-performance filesystem scan...",
-          `[SYSTEM] Targets: ${settings.searchRoots.join(", ")}`,
+          `[SYSTEM] Targets: ${targets.join(", ")}`,
           `[SYSTEM] Exclusions: ${exclusions.join(", ")}`
         ],
       });
 
       invoke("start_scan", {
-        searchRoots: settings.searchRoots,
+        searchRoots: targets,
         exclusions: exclusions,
       }).catch((err) => {
         set((state) => ({
@@ -273,7 +430,8 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
     if (scanInterval) clearInterval(scanInterval);
     if (timerInterval) clearInterval(timerInterval);
 
-    const { exclusions } = get();
+    const { exclusions, settings } = get();
+    const targets = specificRoots || settings.searchRoots;
 
     set({
       status: "scanning",
@@ -284,7 +442,10 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
         spaceCleaned: get().stats.spaceCleaned,
         elapsedTime: 0,
       },
-      logs: ["[SYSTEM] Initializing filesystems index...", "[SYSTEM] Scanning ranges defined in workspace..."],
+      logs: [
+        "[SYSTEM] Initializing filesystems index...",
+        `[SYSTEM] Mock targets: ${targets.join(", ")}`
+      ],
     });
 
     let mockIndex = 0;
@@ -576,17 +737,20 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
 
 // Set up Global Tauri Event Listeners
 export const setupScannerListeners = async () => {
+  // Always load persisted search roots when scanner listeners are setup
+  await useScannerStore.getState().loadSearchRoots();
+
   if (!isTauri()) return;
 
   try {
-    // Listen for 'scan_match' event
-    await listen<ScannedItem>("scan_match", (event) => {
-      useScannerStore.getState().addScannedItem(event.payload);
+    // Listen for 'scan_matches_batch' event
+    await listen<ScannedItem[]>("scan_matches_batch", (event) => {
+      useScannerStore.getState().addScannedItemsBatch(event.payload);
     });
 
-    // Listen for 'scan_enrich' event
-    await listen<any>("scan_enrich", (event) => {
-      useScannerStore.getState().enrichScannedItem(event.payload);
+    // Listen for 'scan_enrich_batch' event
+    await listen<any[]>("scan_enrich_batch", (event) => {
+      useScannerStore.getState().enrichScannedItemsBatch(event.payload);
     });
 
     // Listen for 'scan_progress' event

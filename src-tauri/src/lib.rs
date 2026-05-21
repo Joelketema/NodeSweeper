@@ -2,9 +2,10 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
-use tauri::{AppHandle, Emitter, State};
-use serde::Serialize;
+use tauri::{AppHandle, Emitter, State, Manager};
+use serde::{Serialize, Deserialize};
 use walkdir::WalkDir;
+use rayon::prelude::*;
 
 #[derive(Default)]
 pub struct ScanState {
@@ -12,8 +13,14 @@ pub struct ScanState {
     pub is_running: Arc<AtomicBool>,
 }
 
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct AppConfig {
+    scan_directories: Vec<String>,
+}
+
 #[allow(non_snake_case)]
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ScannedItemPayload {
     id: String,
@@ -27,7 +34,7 @@ struct ScannedItemPayload {
 }
 
 #[allow(non_snake_case)]
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct EnrichedItemPayload {
     id: String,
@@ -98,50 +105,49 @@ fn format_timestamp(timestamp: u64) -> String {
 }
 
 fn get_folder_stats(dir_path: &Path, is_cancelled: &Arc<AtomicBool>) -> Option<FolderStats> {
-    let mut total_size = 0;
-    let mut file_count = 0;
-    let mut last_modified = SystemTime::UNIX_EPOCH;
+    if is_cancelled.load(Ordering::Relaxed) {
+        return None;
+    }
     
-    let mut stack = vec![dir_path.to_path_buf()];
-    
-    while let Some(current_path) = stack.pop() {
-        if is_cancelled.load(Ordering::Relaxed) {
-            return None;
-        }
+    let entries: Vec<_> = WalkDir::new(dir_path)
+        .min_depth(1)
+        .into_iter()
+        .filter_map(Result::ok)
+        .collect();
         
-        if let Ok(entries) = std::fs::read_dir(current_path) {
-            for entry in entries.flatten() {
-                if is_cancelled.load(Ordering::Relaxed) {
-                    return None;
-                }
-                
-                if let Ok(file_type) = entry.file_type() {
-                    if file_type.is_symlink() {
-                        continue;
-                    }
-                }
-                
-                if let Ok(metadata) = entry.metadata() {
-                    if metadata.is_dir() {
-                        stack.push(entry.path());
-                    } else if metadata.is_file() {
-                        total_size += metadata.len();
-                        file_count += 1;
-                        if let Ok(modified) = metadata.modified() {
-                            if modified > last_modified {
-                                last_modified = modified;
-                            }
-                        }
+    if is_cancelled.load(Ordering::Relaxed) {
+        return None;
+    }
+    
+    let stats = entries.par_iter()
+        .map(|entry| {
+            let mut size = 0;
+            let mut count = 0;
+            let mut modified = SystemTime::UNIX_EPOCH;
+            
+            if let Ok(metadata) = entry.metadata() {
+                if metadata.is_file() {
+                    size = metadata.len();
+                    count = 1;
+                    if let Ok(m) = metadata.modified() {
+                        modified = m;
                     }
                 }
             }
-        }
-    }
-    
+            (size, count, modified)
+        })
+        .reduce(
+            || (0u64, 0u64, SystemTime::UNIX_EPOCH),
+            |acc, x| {
+                let max_mod = if x.2 > acc.2 { x.2 } else { acc.2 };
+                (acc.0 + x.0, acc.1 + x.1, max_mod)
+            }
+        );
+        
     Some(FolderStats {
-        total_size,
-        file_count,
-        last_modified,
+        total_size: stats.0,
+        file_count: stats.1,
+        last_modified: stats.2,
     })
 }
 
@@ -154,6 +160,35 @@ fn is_ignored(name: &str) -> bool {
         || name == "dist"
         || name == "build"
         || name == "target"
+}
+
+fn get_config_path(app: &AppHandle) -> Result<PathBuf, String> {
+    let mut path = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&path).map_err(|e| e.to_string())?;
+    path.push("config.json");
+    Ok(path)
+}
+
+#[tauri::command]
+fn save_search_roots(app: AppHandle, roots: Vec<String>) -> Result<(), String> {
+    let config_path = get_config_path(&app)?;
+    let config = AppConfig {
+        scan_directories: roots,
+    };
+    let file = std::fs::File::create(config_path).map_err(|e| e.to_string())?;
+    serde_json::to_writer_pretty(file, &config).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+fn load_search_roots(app: AppHandle) -> Result<Vec<String>, String> {
+    let config_path = get_config_path(&app)?;
+    if !config_path.exists() {
+        return Ok(Vec::new());
+    }
+    let file = std::fs::File::open(config_path).map_err(|e| e.to_string())?;
+    let config: AppConfig = serde_json::from_reader(file).map_err(|e| e.to_string())?;
+    Ok(config.scan_directories)
 }
 
 fn run_filesystem_scan(
@@ -178,6 +213,82 @@ fn run_filesystem_scan(
             .collect()
     );
 
+    // Bounded channels for matching results batching
+    let (tx_match, mut rx_match) = tokio::sync::mpsc::channel::<ScannedItemPayload>(20000);
+    let (tx_enrich, mut rx_enrich) = tokio::sync::mpsc::channel::<EnrichedItemPayload>(20000);
+
+    // Spawn a background batch manager for discovered folders (Phase 1)
+    let app_match = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let mut batch = Vec::new();
+        let mut last_emit = std::time::Instant::now();
+        
+        loop {
+            tokio::select! {
+                item_opt = rx_match.recv() => {
+                    if let Some(item) = item_opt {
+                        batch.push(item);
+                        if batch.len() >= 100 || last_emit.elapsed().as_millis() > 100 {
+                            if !batch.is_empty() {
+                                let _ = app_match.emit("scan_matches_batch", &batch);
+                                batch.clear();
+                            }
+                            last_emit = std::time::Instant::now();
+                        }
+                    } else {
+                        break;
+                    }
+                }
+                _ = tokio::time::sleep(std::time::Duration::from_millis(50)) => {
+                    if !batch.is_empty() && last_emit.elapsed().as_millis() > 100 {
+                        let _ = app_match.emit("scan_matches_batch", &batch);
+                        batch.clear();
+                        last_emit = std::time::Instant::now();
+                    }
+                }
+            }
+        }
+        if !batch.is_empty() {
+            let _ = app_match.emit("scan_matches_batch", &batch);
+        }
+    });
+
+    // Spawn a background batch manager for sizer updates (Phase 2)
+    let app_enrich = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let mut batch = Vec::new();
+        let mut last_emit = std::time::Instant::now();
+        
+        loop {
+            tokio::select! {
+                item_opt = rx_enrich.recv() => {
+                    if let Some(item) = item_opt {
+                        batch.push(item);
+                        if batch.len() >= 50 || last_emit.elapsed().as_millis() > 100 {
+                            if !batch.is_empty() {
+                                let _ = app_enrich.emit("scan_enrich_batch", &batch);
+                                batch.clear();
+                            }
+                            last_emit = std::time::Instant::now();
+                        }
+                    } else {
+                        break;
+                    }
+                }
+                _ = tokio::time::sleep(std::time::Duration::from_millis(50)) => {
+                    if !batch.is_empty() && last_emit.elapsed().as_millis() > 100 {
+                        let _ = app_enrich.emit("scan_enrich_batch", &batch);
+                        batch.clear();
+                        last_emit = std::time::Instant::now();
+                    }
+                }
+            }
+        }
+        if !batch.is_empty() {
+            let _ = app_enrich.emit("scan_enrich_batch", &batch);
+        }
+    });
+
     for root in search_roots {
         let app_handle = app.clone();
         let is_cancelled_task = is_cancelled.clone();
@@ -192,6 +303,9 @@ fn run_filesystem_scan(
         let exclusions_cloned = exclusion_paths.clone();
         let root_trimmed = root.trim().to_string();
 
+        let tx_match_cloned = tx_match.clone();
+        let tx_enrich_cloned = tx_enrich.clone();
+
         tauri::async_runtime::spawn_blocking(move || {
             let root_path = PathBuf::from(&root_trimmed);
             if !root_path.exists() || !root_path.is_dir() {
@@ -200,7 +314,7 @@ fn run_filesystem_scan(
                     let _ = app_handle.emit("scan_finished", ScanFinishedPayload {
                         status: "completed".to_string(),
                         errorMessage: None,
-                    });
+                      });
                     is_running_task.store(false, Ordering::SeqCst);
                 }
                 return;
@@ -276,7 +390,7 @@ fn run_filesystem_scan(
                             .unwrap_or("Unknown Project")
                             .to_string();
 
-                        // Immediate Discover Match Emit (Phase 1)
+                        // Immediate Discover Match (Phase 1) - Send to batch channel
                         let payload = ScannedItemPayload {
                             id: current_id.clone(),
                             path: path.to_string_lossy().to_string(),
@@ -287,17 +401,17 @@ fn run_filesystem_scan(
                             checked: true,
                             deleted: false,
                         };
-                        let _ = app_handle.emit("scan_match", payload);
+                        let _ = tx_match_cloned.blocking_send(payload);
 
                         // Skip recursing inside node_modules
                         walker.skip_current_dir();
 
                         // Background Enrichment Worker Spawn (Phase 2)
-                        let app_enrich = app_handle.clone();
                         let path_enrich = path.to_path_buf();
                         let id_enrich = current_id;
                         let is_cancelled_enrich = is_cancelled_task.clone();
                         let reclaimable_enrich = reclaimable.clone();
+                        let tx_enrich_worker = tx_enrich_cloned.clone();
 
                         tauri::async_runtime::spawn_blocking(move || {
                             if is_cancelled_enrich.load(Ordering::Relaxed) {
@@ -320,7 +434,7 @@ fn run_filesystem_scan(
                                     lastModified: format_timestamp(last_mod_secs),
                                 };
 
-                                let _ = app_enrich.emit("scan_enrich", enrich_payload);
+                                let _ = tx_enrich_worker.blocking_send(enrich_payload);
                             }
                         });
                     }
@@ -391,7 +505,12 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .manage(ScanState::default())
-        .invoke_handler(tauri::generate_handler![start_scan, cancel_scan])
+        .invoke_handler(tauri::generate_handler![
+            start_scan,
+            cancel_scan,
+            save_search_roots,
+            load_search_roots
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

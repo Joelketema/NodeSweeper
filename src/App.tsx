@@ -11,14 +11,40 @@ import {
   Sparkles,
   HardDrive,
   Cpu,
-  Info
+  Info,
+  Folder,
+  Play,
+  Trash2,
+  Plus,
+  Check,
+  X
 } from "lucide-react";
 
 type Tab = "dashboard" | "exclusions" | "settings";
 
 const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<Tab>("dashboard");
-  const { status, stats } = useScannerStore();
+  const { 
+    status, 
+    stats, 
+    settings, 
+    addSearchRoot, 
+    removeSearchRoot, 
+    startScan 
+  } = useScannerStore();
+
+  const [isAddingLocation, setIsAddingLocation] = useState(false);
+  const [newLocation, setNewLocation] = useState("");
+
+  const handleAddLocationSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = newLocation.trim();
+    if (trimmed) {
+      await addSearchRoot(trimmed);
+      setNewLocation("");
+      setIsAddingLocation(false);
+    }
+  };
 
   useEffect(() => {
     setupScannerListeners();
@@ -28,11 +54,11 @@ const App: React.FC = () => {
     <div className="flex h-screen w-screen bg-background text-foreground overflow-hidden font-sans border border-[#1f1f29] rounded-lg">
       
       {/* Sidebar Panel */}
-      <aside className="w-56 bg-[#0b0b0f] border-r border-border/80 flex flex-col justify-between flex-shrink-0 select-none">
+      <aside className="w-56 bg-[#0b0b0f] border-r border-border/80 flex flex-col justify-between h-full flex-shrink-0 select-none overflow-hidden">
         
-        {/* Upper Brand Info */}
-        <div>
-          <div className="p-4 border-b border-border/50 flex items-center gap-3">
+        {/* Upper Portion */}
+        <div className="flex flex-col flex-1 min-h-0">
+          <div className="p-4 border-b border-border/50 flex items-center gap-3 flex-shrink-0">
             {/* Geometric Logo */}
             <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-indigo-600 via-indigo-500 to-purple-600 flex items-center justify-center shadow-glow animate-pulse-glow">
               <Cpu className="w-4 h-4 text-white" />
@@ -44,7 +70,7 @@ const App: React.FC = () => {
           </div>
 
           {/* Navigation Links */}
-          <nav className="p-3 space-y-1.5 mt-2">
+          <nav className="p-3 space-y-1.5 mt-2 flex-shrink-0">
             <button
               onClick={() => setActiveTab("dashboard")}
               className={`w-full flex items-center gap-3 px-3 py-2 text-xs font-semibold rounded-md transition-all select-none cursor-pointer ${
@@ -84,6 +110,95 @@ const App: React.FC = () => {
               Preferences
             </button>
           </nav>
+
+          {/* Scan Locations Sub-panel */}
+          <div className="px-3 py-2 mt-2 flex-1 flex flex-col min-h-0 border-t border-border/20">
+            <div className="flex items-center justify-between mb-2 px-1">
+              <span className="text-3xs font-extrabold text-[#71717a] uppercase tracking-widest font-mono">
+                Scan Locations
+              </span>
+              <button
+                onClick={() => setIsAddingLocation(!isAddingLocation)}
+                className="text-muted-foreground hover:text-indigo-400 p-0.5 rounded transition-all focus:outline-none"
+                title="Add Scan Location"
+              >
+                {isAddingLocation ? <X className="w-3 h-3" /> : <Plus className="w-3 h-3" />}
+              </button>
+            </div>
+
+            {isAddingLocation && (
+              <form onSubmit={handleAddLocationSubmit} className="mb-2 transition-all duration-300 ease-in-out px-1">
+                <div className="flex items-center gap-1 bg-[#131317] border border-indigo-500/30 rounded-md p-1">
+                  <input
+                    type="text"
+                    placeholder="Path (e.g. C:\code)"
+                    value={newLocation}
+                    onChange={(e) => setNewLocation(e.target.value)}
+                    className="w-full bg-transparent text-3xs text-foreground placeholder-muted-foreground focus:outline-none font-mono py-0.5 px-1"
+                    autoFocus
+                  />
+                  <button
+                    type="submit"
+                    className="text-emerald-400 hover:text-emerald-300 p-0.5 focus:outline-none"
+                  >
+                    <Check className="w-3 h-3" />
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* List of search roots */}
+            <div className="flex-1 overflow-y-auto space-y-0.5 pr-0.5 font-mono text-3xs scrollbar-thin">
+              {settings.searchRoots.length === 0 ? (
+                <div className="text-muted-foreground/45 italic px-2 py-3 text-center select-none bg-[#09090c]/40 rounded border border-dashed border-border/10">
+                  No scan targets.
+                </div>
+              ) : (
+                settings.searchRoots.map((root) => {
+                  // Get folder name or path part for clean rendering
+                  const truncatedPath = root.length > 22 
+                    ? `...${root.slice(-19)}` 
+                    : root;
+
+                  return (
+                    <div
+                      key={root}
+                      className="group flex items-center justify-between px-2 py-1.5 rounded-md hover:bg-[#131317] border border-transparent hover:border-border/30 transition-all duration-200"
+                    >
+                      <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                        <Folder className="w-3 h-3 text-indigo-400/80 flex-shrink-0" />
+                        <span 
+                          className="text-muted-foreground group-hover:text-foreground transition-colors truncate select-text cursor-default"
+                          title={root}
+                        >
+                          {truncatedPath}
+                        </span>
+                      </div>
+                      
+                      {/* Action buttons shown on hover */}
+                      <div className="opacity-0 group-hover:opacity-100 flex items-center gap-1 flex-shrink-0 transition-opacity">
+                        <button
+                          onClick={() => startScan([root])}
+                          disabled={status === "scanning" || status === "cleaning"}
+                          className="text-indigo-400 hover:text-indigo-300 hover:bg-indigo-500/10 p-0.5 rounded transition-all focus:outline-none disabled:opacity-30"
+                          title="Scan this location"
+                        >
+                          <Play className="w-2.5 h-2.5 fill-current" />
+                        </button>
+                        <button
+                          onClick={() => removeSearchRoot(root)}
+                          className="text-red-500 hover:text-red-400 hover:bg-red-500/10 p-0.5 rounded transition-all focus:outline-none"
+                          title="Remove location"
+                        >
+                          <Trash2 className="w-2.5 h-2.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
         </div>
 
         {/* Sidebar Footer Info */}

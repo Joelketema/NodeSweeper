@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 
 export const Settings: React.FC = () => {
-  const { settings, updateSettings } = useScannerStore();
+  const { settings, updateSettings, addSearchRoot, removeSearchRoot } = useScannerStore();
   const [newRoot, setNewRoot] = useState("");
 
   const handleToggleDryRun = () => {
@@ -26,21 +26,16 @@ export const Settings: React.FC = () => {
     updateSettings({ moveToRecycleBin: !settings.moveToRecycleBin });
   };
 
-  const handleAddRoot = (e: React.FormEvent) => {
+  const handleAddRoot = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = newRoot.trim();
     if (!trimmed) return;
-    if (settings.searchRoots.includes(trimmed)) return;
-    updateSettings({
-      searchRoots: [...settings.searchRoots, trimmed],
-    });
+    await addSearchRoot(trimmed);
     setNewRoot("");
   };
 
-  const handleRemoveRoot = (rootToRemove: string) => {
-    updateSettings({
-      searchRoots: settings.searchRoots.filter((r) => r !== rootToRemove),
-    });
+  const handleRemoveRoot = async (rootToRemove: string) => {
+    await removeSearchRoot(rootToRemove);
   };
 
   return (

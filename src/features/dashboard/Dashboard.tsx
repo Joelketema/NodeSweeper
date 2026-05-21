@@ -123,7 +123,7 @@ export const Dashboard: React.FC = () => {
             <Button
               variant="primary"
               size="sm"
-              onClick={startScan}
+              onClick={() => startScan()}
               disabled={status === "cleaning"}
             >
               <Play className="w-3.5 h-3.5" /> 
