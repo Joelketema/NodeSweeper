@@ -275,10 +275,10 @@ const App: React.FC = () => {
 
           <div className="flex items-center justify-between text-muted-foreground/60">
             <span className="flex items-center gap-1">
-              <Cpu className="w-3 h-3 text-muted-foreground" /> Powered by Tauri
+              <Cpu className="w-3 h-3 text-muted-foreground" /> Eyuel Ketema + Gemini
             </span>
             <a
-              href="https://github.com"
+              href="https://github.com/joelketema"
               target="_blank"
               rel="noreferrer"
               className="hover:text-white transition-colors"
