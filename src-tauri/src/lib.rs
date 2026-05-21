@@ -11,6 +11,8 @@ use rayon::prelude::*;
 pub struct ScanState {
     pub is_cancelled: Arc<AtomicBool>,
     pub is_running: Arc<AtomicBool>,
+    pub is_delete_cancelled: Arc<AtomicBool>,
+    pub is_delete_running: Arc<AtomicBool>,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -61,6 +63,26 @@ struct ScanProgressPayload {
 #[serde(rename_all = "camelCase")]
 struct ScanFinishedPayload {
     status: String,
+    errorMessage: Option<String>,
+}
+
+#[allow(non_snake_case)]
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DeleteProgressPayload {
+    currentPath: String,
+    deletedCount: u64,
+    totalCount: u64,
+    success: bool,
+    errorMessage: Option<String>,
+}
+
+#[allow(non_snake_case)]
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DeleteFinishedPayload {
+    status: String,
+    failedPaths: Vec<String>,
     errorMessage: Option<String>,
 }
 
@@ -500,6 +522,106 @@ fn cancel_scan(app: AppHandle, state: State<'_, ScanState>) -> Result<(), String
     Ok(())
 }
 
+#[tauri::command]
+fn start_deletion(
+    app: AppHandle,
+    state: State<'_, ScanState>,
+    paths: Vec<String>,
+    dry_run: bool,
+    move_to_recycle_bin: bool,
+) -> Result<(), String> {
+    if state.is_delete_running.load(Ordering::Relaxed) {
+        return Err("A sweeping deletion is already in progress.".to_string());
+    }
+
+    state.is_delete_running.store(true, Ordering::SeqCst);
+    state.is_delete_cancelled.store(false, Ordering::SeqCst);
+
+    let is_cancelled = state.is_delete_cancelled.clone();
+    let is_running = state.is_delete_running.clone();
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let total_count = paths.len() as u64;
+        let mut deleted_count = 0;
+        let mut failed_paths = Vec::new();
+
+        for path_str in paths {
+            if is_cancelled.load(Ordering::Relaxed) {
+                let _ = app.emit("delete_finished", DeleteFinishedPayload {
+                    status: "cancelled".to_string(),
+                    failedPaths: failed_paths.clone(),
+                    errorMessage: Some("Deletion aborted by developer request.".to_string()),
+                });
+                is_running.store(false, Ordering::SeqCst);
+                return;
+            }
+
+            let path = Path::new(&path_str);
+            
+            let result = if dry_run {
+                // Simulate slow deletion in dry run mode
+                std::thread::sleep(std::time::Duration::from_millis(200));
+                Ok(())
+            } else if !path.exists() {
+                Err(format!("Directory does not exist: {}", path_str))
+            } else if move_to_recycle_bin {
+                trash::delete(path).map_err(|e| e.to_string())
+            } else {
+                std::fs::remove_dir_all(path).map_err(|e| e.to_string())
+            };
+
+            match result {
+                Ok(_) => {
+                    deleted_count += 1;
+                    let _ = app.emit("delete_progress", DeleteProgressPayload {
+                        currentPath: path_str,
+                        deletedCount: deleted_count,
+                        totalCount: total_count,
+                        success: true,
+                        errorMessage: None,
+                    });
+                }
+                Err(err) => {
+                    failed_paths.push(path_str.clone());
+                    let _ = app.emit("delete_progress", DeleteProgressPayload {
+                        currentPath: path_str,
+                        deletedCount: deleted_count,
+                        totalCount: total_count,
+                        success: false,
+                        errorMessage: Some(err),
+                    });
+                }
+            }
+        }
+
+        let final_status = if failed_paths.is_empty() {
+            "completed".to_string()
+        } else if deleted_count == 0 {
+            "failed".to_string()
+        } else {
+            "completed".to_string()
+        };
+
+        let _ = app.emit("delete_finished", DeleteFinishedPayload {
+            status: final_status,
+            failedPaths: failed_paths,
+            errorMessage: None,
+        });
+
+        is_running.store(false, Ordering::SeqCst);
+    });
+
+    Ok(())
+}
+
+#[tauri::command]
+fn cancel_deletion(state: State<'_, ScanState>) -> Result<(), String> {
+    if state.is_delete_running.load(Ordering::Relaxed) {
+        state.is_delete_cancelled.store(true, Ordering::SeqCst);
+    }
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -509,7 +631,9 @@ pub fn run() {
             start_scan,
             cancel_scan,
             save_search_roots,
-            load_search_roots
+            load_search_roots,
+            start_deletion,
+            cancel_deletion
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

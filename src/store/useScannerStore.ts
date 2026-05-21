@@ -29,6 +29,13 @@ export interface ScanSettings {
 }
 
 export type ScanStatus = "idle" | "scanning" | "paused" | "completed" | "cleaning";
+export type DeleteStatus = "idle" | "confirming" | "deleting" | "completed" | "cancelled" | "failed";
+
+export interface ToastMessage {
+  id: string;
+  type: "success" | "error" | "info" | "warning";
+  message: string;
+}
 
 interface ScannerState {
   status: ScanStatus;
@@ -38,6 +45,12 @@ interface ScannerState {
   settings: ScanSettings;
   logs: string[];
   
+  // Deletion and Toasts state
+  deleteStatus: DeleteStatus;
+  deleteProgress: { currentPath: string; deletedCount: number; totalCount: number } | null;
+  failedPaths: string[];
+  toasts: ToastMessage[];
+
   // Actions
   startScan: (specificRoots?: string[]) => void;
   pauseScan: () => void;
@@ -50,6 +63,14 @@ interface ScannerState {
   removeExclusion: (path: string) => void;
   updateSettings: (settings: Partial<ScanSettings>) => void;
   clearLogs: () => void;
+
+  // Deletion Actions
+  triggerSweepConfirm: () => void;
+  startDeletion: (specificPaths?: string[]) => Promise<void>;
+  cancelDeletion: () => Promise<void>;
+  resetDeletion: () => void;
+  addToast: (message: string, type?: ToastMessage["type"]) => void;
+  removeToast: (id: string) => void;
 
   // Persistence Actions
   loadSearchRoots: () => Promise<void>;
@@ -83,6 +104,16 @@ interface ScannerState {
     currentScanningPath: string
   ) => void;
   finishScan: (status: string) => void;
+
+  // Deletion Bridges
+  updateDeleteProgress: (
+    currentPath: string,
+    deletedCount: number,
+    totalCount: number,
+    success: boolean,
+    errorMessage?: string
+  ) => void;
+  finishDeletion: (status: string, failedPaths: string[], errorMessage?: string) => void;
 }
 
 // Mock project list for high-fidelity scanning simulation when not in Tauri environment
@@ -110,6 +141,7 @@ const MOCK_LOG_DIRECTORIES = [
 
 let scanInterval: any = null;
 let timerInterval: any = null;
+let mockDeleteTimeout: any = null;
 
 export const useScannerStore = create<ScannerState>((set, get) => ({
   status: "idle",
@@ -133,7 +165,224 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
   },
   logs: [],
 
+  // Deletion and Toasts default state
+  deleteStatus: "idle",
+  deleteProgress: null,
+  failedPaths: [],
+  toasts: [],
+
   clearLogs: () => set({ logs: [] }),
+
+  // Toast System
+  addToast: (message: string, type: ToastMessage["type"] = "info") => {
+    const id = Math.random().toString(36).substring(2, 9);
+    set((state) => ({
+      toasts: [...state.toasts, { id, type, message }],
+    }));
+    setTimeout(() => get().removeToast(id), 5000);
+  },
+
+  removeToast: (id: string) => {
+    set((state) => ({
+      toasts: state.toasts.filter((t) => t.id !== id),
+    }));
+  },
+
+  // Deletion Trigger Flow
+  triggerSweepConfirm: () => {
+    const selectedCount = get().items.filter((item) => item.checked && !item.deleted).length;
+    if (selectedCount === 0) {
+      get().addToast("No directories selected for sweeping.", "warning");
+      return;
+    }
+    set({ deleteStatus: "confirming" });
+  },
+
+  resetDeletion: () => {
+    set({
+      deleteStatus: "idle",
+      deleteProgress: null,
+      failedPaths: [],
+    });
+  },
+
+  startDeletion: async (specificPaths?: string[]) => {
+    const { settings, items } = get();
+    
+    // Pick specific list (e.g. for retry) or default to checked un-deleted items
+    const targetPaths = specificPaths || items
+      .filter((item) => item.checked && !item.deleted)
+      .map((item) => item.path);
+
+    if (targetPaths.length === 0) return;
+
+    set({
+      deleteStatus: "deleting",
+      deleteProgress: { currentPath: "Initializing sweeper...", deletedCount: 0, totalCount: targetPaths.length },
+      failedPaths: [],
+    });
+
+    get().addToast(`Sweep sequence initiated for ${targetPaths.length} locations...`, "info");
+
+    if (isTauri()) {
+      try {
+        await invoke("start_deletion", {
+          paths: targetPaths,
+          dryRun: settings.dryRun,
+          moveToRecycleBin: settings.moveToRecycleBin,
+        });
+      } catch (err) {
+        get().addToast(`Failed to trigger sweeping backend: ${err}`, "error");
+        set({ deleteStatus: "failed" });
+      }
+      return;
+    }
+
+    // fallback Mock Deletion simulation for standard web browser environment
+    let currentIndex = 0;
+    const processNextMockDelete = () => {
+      if (get().deleteStatus !== "deleting") return;
+
+      if (currentIndex < targetPaths.length) {
+        const currentPath = targetPaths[currentIndex];
+        
+        // Randomly simulate a permission error on the last item for rich UX testing
+        const simulateError = settings.dryRun ? false : (currentIndex === targetPaths.length - 1 && Math.random() > 0.4);
+        
+        setTimeout(() => {
+          if (simulateError) {
+            get().updateDeleteProgress(
+              currentPath,
+              currentIndex,
+              targetPaths.length,
+              false,
+              "Locked: Directory in use by another active terminal thread."
+            );
+          } else {
+            get().updateDeleteProgress(
+              currentPath,
+              currentIndex + 1,
+              targetPaths.length,
+              true
+            );
+          }
+
+          currentIndex++;
+          mockDeleteTimeout = setTimeout(processNextMockDelete, 300);
+        }, 150);
+      } else {
+        const failed = get().failedPaths;
+        get().finishDeletion(
+          failed.length > 0 ? "failed" : "completed",
+          failed,
+          failed.length > 0 ? "Sweep completed with lock notifications." : undefined
+        );
+      }
+    };
+
+    mockDeleteTimeout = setTimeout(processNextMockDelete, 400);
+  },
+
+  cancelDeletion: async () => {
+    get().addToast("Halting sweeper safely...", "warning");
+    
+    if (isTauri()) {
+      try {
+        await invoke("cancel_deletion");
+      } catch (err) {
+        console.error("Failed to cancel deletion on backend:", err);
+      }
+      return;
+    }
+
+    // fallback mock cancel
+    if (mockDeleteTimeout) clearTimeout(mockDeleteTimeout);
+    set({ deleteStatus: "cancelled" });
+    get().addToast("Sweeping aborted. Drive changes rolled back.", "warning");
+  },
+
+  updateDeleteProgress: (currentPath, deletedCount, totalCount, success, errorMessage) => {
+    set((state) => {
+      const nextLogs = [...state.logs];
+
+      if (!success) {
+        // Trigger a notification warning
+        get().addToast(`Access Denied: ${currentPath.split(/[\\/]/).pop()}`, "warning");
+        nextLogs.push(`[ERROR] Permission denied on folder: ${currentPath}. Details: ${errorMessage}`);
+        
+        return {
+          failedPaths: [...state.failedPaths, currentPath],
+          deleteProgress: { currentPath, deletedCount, totalCount },
+          logs: nextLogs,
+        };
+      }
+
+      // Handle successful folder removal
+      const targetItem = state.items.find((item) => item.path === currentPath);
+      const reclaimedBytes = state.settings.dryRun ? 0 : (targetItem?.size ?? 0);
+
+      const nextItems = state.items.map((item) =>
+        item.path === currentPath
+          ? { ...item, deleted: true, checked: false }
+          : item
+      );
+
+      const computedCleaned = state.stats.spaceCleaned + reclaimedBytes;
+      const computedReclaimable = nextItems
+        .filter((i) => i.checked && !i.deleted)
+        .reduce((acc, curr) => acc + (curr.size ?? 0), 0);
+
+      nextLogs.push(
+        state.settings.dryRun
+          ? `[DRY-RUN] Simulated safe deletion on: ${currentPath} (freed ${((targetItem?.size ?? 0) / (1024 * 1024)).toFixed(1)} MB)`
+          : `[DELETING] safe swept node_modules in: ${currentPath} (freed ${((targetItem?.size ?? 0) / (1024 * 1024)).toFixed(1)} MB)`
+      );
+
+      if (nextLogs.length > 300) nextLogs.shift();
+
+      return {
+        items: nextItems,
+        stats: {
+          ...state.stats,
+          spaceCleaned: computedCleaned,
+          spaceReclaimable: computedReclaimable,
+        },
+        deleteProgress: { currentPath, deletedCount, totalCount },
+        logs: nextLogs,
+      };
+    });
+  },
+
+  finishDeletion: (status, failedPaths, errorMessage) => {
+    set((state) => {
+      const nextLogs = [...state.logs];
+      if (errorMessage) {
+        nextLogs.push(`[ERROR] Sweep completed with error: ${errorMessage}`);
+      }
+      const summary = failedPaths.length > 0
+        ? `[WARNING] Sweep session finished with errors. Cleaned ${failedPaths.length} locks/errors.`
+        : status === "cancelled"
+        ? `[SYSTEM] Safe sweeper execution aborted by user.`
+        : `[SUCCESS] Sweeper finalized. All selected targets wiped cleanly.`;
+
+      nextLogs.push(summary);
+
+      if (failedPaths.length > 0) {
+        get().addToast(`Sweep finished. ${failedPaths.length} locks encountered.`, "warning");
+      } else if (status === "cancelled") {
+        get().addToast("Sweep sequence halted.", "info");
+      } else {
+        get().addToast("Safe Sweep completed successfully!", "success");
+      }
+
+      return {
+        deleteStatus: failedPaths.length > 0 ? "failed" : (status as DeleteStatus),
+        failedPaths,
+        deleteProgress: null,
+        logs: nextLogs,
+      };
+    });
+  },
 
   // Tauri Event Bridge implementation
   addScannedItem: (item: ScannedItem) => {
@@ -644,67 +893,9 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
     });
   },
 
+  // Legacy deleteSelected calls now map directly into confirmation triggers!
   deleteSelected: async () => {
-    const { items, settings, logs } = get();
-    const selected = items.filter((item) => item.checked && !item.deleted);
-
-    if (selected.length === 0) return;
-
-    set({
-      status: "cleaning",
-      logs: [
-        ...logs,
-        `[SWEEPER] Beginning safe sweeping process...`,
-        `[SWEEPER] Mode: ${settings.dryRun ? "DRY RUN (MOCK CLEAN)" : "CLEAN DIRECT"}`,
-        `[SWEEPER] Targets: ${selected.length} items slated for sweeping.`
-      ],
-    });
-
-    let currentIdx = 0;
-    
-    return new Promise<void>((resolve) => {
-      const deleteInterval = setInterval(() => {
-        if (currentIdx < selected.length) {
-          const item = selected[currentIdx];
-          
-          set((state) => {
-            const nextItems = state.items.map((i) =>
-              i.id === item.id ? { ...i, deleted: true, checked: false } : i
-            );
-            
-            const freedBytes = state.settings.dryRun ? 0 : (item.size ?? 0);
-            
-            return {
-              items: nextItems,
-              stats: {
-                ...state.stats,
-                spaceCleaned: state.stats.spaceCleaned + freedBytes,
-                spaceReclaimable: nextItems
-                  .filter((i) => i.checked && !i.deleted)
-                  .reduce((acc, curr) => acc + (curr.size ?? 0), 0),
-              },
-              logs: [
-                ...state.logs,
-                state.settings.dryRun
-                  ? `[DRY-RUN] Would delete: ${item.path} (Bypassed: freed simulated ${((item.size ?? 0) / (1024 * 1024)).toFixed(1)} MB)`
-                  : `[DELETING] Safe removal of: ${item.path}... done. (Freed ${((item.size ?? 0) / (1024 * 1024)).toFixed(1)} MB)`
-              ],
-            };
-          });
-          currentIdx++;
-        } else {
-          clearInterval(deleteInterval);
-          set((state) => ({
-            status: "idle",
-            logs: [
-              ...state.logs,
-              `[SUCCESS] Safe sweeping completed! Freed a total of ${(state.stats.spaceCleaned / (1024 * 1024 * 1024)).toFixed(2)} GB in session.`
-            ],
-          }));
-          resolve();
-        }
-      }, 500);
-    });
+    get().triggerSweepConfirm();
   },
 
   addExclusion: (path: string) => {
@@ -769,7 +960,28 @@ export const setupScannerListeners = async () => {
       const { status } = event.payload;
       useScannerStore.getState().finishScan(status);
     });
+
+    // Listen for Deletion Event Bridges
+    await listen<any>("delete_progress", (event) => {
+      const { currentPath, deletedCount, totalCount, success, errorMessage } = event.payload;
+      useScannerStore.getState().updateDeleteProgress(
+        currentPath,
+        deletedCount,
+        totalCount,
+        success,
+        errorMessage
+      );
+    });
+
+    await listen<any>("delete_finished", (event) => {
+      const { status, failedPaths, errorMessage } = event.payload;
+      useScannerStore.getState().finishDeletion(
+        status,
+        failedPaths,
+        errorMessage
+      );
+    });
   } catch (err) {
-    console.error("Failed to establish Tauri scanning event listeners:", err);
+    console.error("Failed to establish Tauri event listeners:", err);
   }
 };

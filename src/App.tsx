@@ -4,6 +4,8 @@ import { Dashboard } from "@/features/dashboard/Dashboard";
 import { Exclusions } from "@/features/exclusions/Exclusions";
 import { Settings } from "@/features/settings/Settings";
 import { formatBytes } from "@/lib/utils";
+import { SweepModal } from "@/components/ui/SweepModal";
+import { ToastContainer } from "@/components/ui/ToastContainer";
 import {
   Activity,
   ShieldAlert,
@@ -292,7 +294,10 @@ const App: React.FC = () => {
           </div>
         </footer>
       </main>
-      
+
+      {/* Deletion Overlays */}
+      <SweepModal />
+      <ToastContainer />
     </div>
   );
 };
