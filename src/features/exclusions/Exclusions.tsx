@@ -54,7 +54,7 @@ export const Exclusions: React.FC = () => {
                 <div>
                   <input
                     type="text"
-                    placeholder="e.g. C:\Developer\archive"
+                    placeholder="e.g. C:\workspace\exclusions"
                     value={newPath}
                     onChange={(e) => setNewPath(e.target.value)}
                     className="w-full bg-secondary text-xs text-foreground placeholder-muted-foreground border border-border rounded-md py-2 px-3 focus:outline-none focus:border-white/40 focus:ring-0 font-mono"

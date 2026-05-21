@@ -72,7 +72,7 @@ export const SweepModal: React.FC = () => {
                 <Trash2 className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-sm font-bold text-white tracking-wide">Developer Sweep Confirmation</h3>
+                <h3 className="text-sm font-bold text-white tracking-wide">Sweep Confirmation</h3>
                 <p className="text-3xs text-muted-foreground mt-0.5">Please verify targets before executing sweeping procedures.</p>
               </div>
             </div>
@@ -138,7 +138,7 @@ export const SweepModal: React.FC = () => {
                 </span>
                 <p className="text-muted-foreground mt-0.5">
                   {settings.moveToRecycleBin
-                    ? "Target directories will be moved safely to the Recycle Bin. In case of developer accidents, folders can be restored back instantly."
+                    ? "Target directories will be moved safely to the Recycle Bin. In case of accidental deletion, folders can be restored back instantly."
                     : "Directories will be destroyed permanently from target disk sectors. This will bypass the Recycle Bin completely and cannot be undone."}
                 </p>
               </div>
@@ -283,7 +283,7 @@ export const SweepModal: React.FC = () => {
             </div>
 
             <p className="text-3xs text-muted-foreground leading-relaxed">
-              The operation was cancelled by developer override. Remaining folders in the cue were safely skipped. Any directories deleted prior to the cancellation have been processed.
+              The operation was cancelled by user override. Remaining folders in the queue were safely skipped. Any directories deleted prior to the cancellation have been processed.
             </p>
 
             {/* Button */}

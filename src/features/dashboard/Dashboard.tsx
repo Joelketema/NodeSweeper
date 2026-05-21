@@ -158,7 +158,7 @@ export const Dashboard: React.FC = () => {
       <div className="flex items-center justify-between border-b border-border/40 pb-4">
         <div>
           <h1 className="text-xl font-bold text-white flex items-center gap-2">
-            Developer Sweeper Dashboard
+            Sweeper Dashboard
             {settings.dryRun && (
               <Badge variant="secondary" className="h-5 border-border">DRY RUN ACTIVE</Badge>
             )}

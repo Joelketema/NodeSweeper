@@ -100,7 +100,7 @@ const App: React.FC = () => {
   }
 
   return (
-    <div className="flex h-screen w-screen bg-background text-foreground overflow-hidden font-sans border border-[#1f1f29] rounded-lg">
+    <div className="flex h-screen w-screen min-w-[980px] min-h-[700px] bg-background text-foreground overflow-hidden font-sans border border-[#1f1f29] rounded-lg">
       
       {/* Sidebar Panel */}
       <aside className="w-56 bg-[#0b0b0f] border-r border-border/80 flex flex-col justify-between h-full flex-shrink-0 select-none overflow-hidden">

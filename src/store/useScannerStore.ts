@@ -122,41 +122,13 @@ interface ScannerState {
   finishDeletion: (status: string, failedPaths: string[], errorMessage?: string) => void;
 }
 
-// Mock project list for high-fidelity scanning simulation when not in Tauri environment
-const MOCK_PROJECTS = [
-  { path: "C:\\Users\\Developer\\projects\\react-dashboard\\node_modules", size: 471859200, lastModified: "2 days ago", name: "react-dashboard" },
-  { path: "C:\\Dell Files\\misc\\NodeSweeper\\node_modules", size: 335544320, lastModified: "Just now", name: "NodeSweeper" },
-  { path: "D:\\Work\\client-portal\\node_modules", size: 1932735283, lastModified: "3 months ago", name: "client-portal" },
-  { path: "C:\\Users\\Developer\\Desktop\\sandbox-app\\node_modules", size: 293601280, lastModified: "1 year ago", name: "sandbox-app" },
-  { path: "E:\\Backup\\old-website\\node_modules", size: 891289600, lastModified: "4 years ago", name: "old-website" },
-  { path: "C:\\Users\\Developer\\workspace\\express-api\\node_modules", size: 188743680, lastModified: "1 month ago", name: "express-api" },
-  { path: "C:\\Users\\Developer\\projects\\nextjs-blog\\node_modules", size: 1288490188, lastModified: "5 days ago", name: "nextjs-blog" },
-  { path: "C:\\Users\\Developer\\source\\repos\\dotnet-angular\\ClientApp\\node_modules", size: 996147200, lastModified: "2 weeks ago", name: "dotnet-angular" },
-  { path: "C:\\Dell Files\\temp-test\\node_modules", size: 125829120, lastModified: "2 years ago", name: "temp-test" },
-];
-
-const MOCK_LOG_DIRECTORIES = [
-  "C:\\Users\\Developer\\AppData\\Local",
-  "C:\\Program Files\\Common Files",
-  "D:\\Work\\private-keys",
-  "C:\\Windows\\System32\\drivers",
-  "E:\\Archive\\source-code",
-  "C:\\Users\\Developer\\.cargo\\registry",
-  "C:\\Users\\Developer\\.npm\\_cacache",
-];
-
-let scanInterval: any = null;
-let timerInterval: any = null;
-let mockDeleteTimeout: any = null;
-
 export const useScannerStore = create<ScannerState>((set, get) => ({
   status: "idle",
   items: [],
   exclusions: [
     "C:\\Windows",
     "C:\\Program Files",
-    "C:\\Program Files (x86)",
-    "C:\\Users\\Developer\\.git"
+    "C:\\Program Files (x86)"
   ],
   stats: {
     totalFoldersScanned: 0,
@@ -167,7 +139,7 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
   settings: {
     dryRun: false,
     moveToRecycleBin: true,
-    searchRoots: ["C:\\Users\\Developer", "D:\\Work", "E:\\Backup"],
+    searchRoots: [],
   },
   logs: [],
 
@@ -248,49 +220,13 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
       return;
     }
 
-    // fallback Mock Deletion simulation for standard web browser environment
-    let currentIndex = 0;
-    const processNextMockDelete = () => {
-      if (get().deleteStatus !== "deleting") return;
-
-      if (currentIndex < targetPaths.length) {
-        const currentPath = targetPaths[currentIndex];
-        
-        // Randomly simulate a permission error on the last item for rich UX testing
-        const simulateError = settings.dryRun ? false : (currentIndex === targetPaths.length - 1 && Math.random() > 0.4);
-        
-        setTimeout(() => {
-          if (simulateError) {
-            get().updateDeleteProgress(
-              currentPath,
-              currentIndex,
-              targetPaths.length,
-              false,
-              "Locked: Directory in use by another active terminal thread."
-            );
-          } else {
-            get().updateDeleteProgress(
-              currentPath,
-              currentIndex + 1,
-              targetPaths.length,
-              true
-            );
-          }
-
-          currentIndex++;
-          mockDeleteTimeout = setTimeout(processNextMockDelete, 300);
-        }, 150);
-      } else {
-        const failed = get().failedPaths;
-        get().finishDeletion(
-          failed.length > 0 ? "failed" : "completed",
-          failed,
-          failed.length > 0 ? "Sweep completed with lock notifications." : undefined
-        );
-      }
-    };
-
-    mockDeleteTimeout = setTimeout(processNextMockDelete, 400);
+    // standard web browser environment fallback: log warning and finish immediately
+    get().addToast("Native sweeping/scanning operations require a compiled Tauri desktop build.", "warning");
+    set({
+      deleteStatus: "idle",
+      deleteProgress: null,
+      failedPaths: [],
+    });
   },
 
   cancelDeletion: async () => {
@@ -305,10 +241,9 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
       return;
     }
 
-    // fallback mock cancel
-    if (mockDeleteTimeout) clearTimeout(mockDeleteTimeout);
-    set({ deleteStatus: "cancelled" });
-    get().addToast("Sweeping aborted. Drive changes rolled back.", "warning");
+    // fallback cancel
+    set({ deleteStatus: "idle" });
+    get().addToast("Operation cancelled. Sweeping requires a compiled Tauri desktop build.", "warning");
   },
 
   updateDeleteProgress: (currentPath, deletedCount, totalCount, success, errorMessage) => {
@@ -699,119 +634,15 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
       return;
     }
 
-    // 2. Fallback Mock scan for standard web browser environments
-    if (scanInterval) clearInterval(scanInterval);
-    if (timerInterval) clearInterval(timerInterval);
-
-    const { exclusions, settings } = get();
-    const targets = specificRoots || settings.searchRoots;
-
+    // 2. Browser fallback: Log warning and reset status
+    get().addToast("Native scanning operations require a compiled Tauri desktop build.", "warning");
     set({
-      status: "scanning",
-      items: [],
-      currentScanTargets: targets,
-      stats: {
-        totalFoldersScanned: 0,
-        spaceReclaimable: 0,
-        spaceCleaned: get().stats.spaceCleaned,
-        elapsedTime: 0,
-      },
+      status: "idle",
       logs: [
-        "[SYSTEM] Initializing filesystems index...",
-        `[SYSTEM] Mock targets: ${targets.join(", ")}`
+        ...get().logs,
+        "[SYSTEM] Scanning is only supported inside a compiled Tauri desktop build."
       ],
     });
-
-    let mockIndex = 0;
-    const startTime = Date.now();
-
-    timerInterval = setInterval(() => {
-      set((state) => ({
-        stats: {
-          ...state.stats,
-          elapsedTime: Date.now() - startTime,
-        },
-      }));
-    }, 87);
-
-    scanInterval = setInterval(() => {
-      if (Math.random() > 0.4 && mockIndex < MOCK_PROJECTS.length) {
-        const match = MOCK_PROJECTS[mockIndex];
-        const isExcluded = exclusions.some((excluded) => match.path.startsWith(excluded));
-        
-        if (isExcluded) {
-          set((state) => ({
-            logs: [...state.logs, `[EXCLUDED] Bypassing path: ${match.path}`],
-          }));
-        } else {
-          const newItem = {
-            id: `item-${mockIndex}`,
-            path: match.path,
-            projectName: match.name,
-            size: match.size,
-            fileCount: Math.floor(Math.random() * 2500) + 100,
-            lastModified: match.lastModified,
-            checked: true,
-            deleted: false,
-          };
-          
-          set((state) => {
-            const nextItems = [...state.items, newItem];
-            const nextReclaimable = nextItems
-              .filter(i => i.checked && !i.deleted)
-              .reduce((acc, curr) => acc + (curr.size ?? 0), 0);
-
-            return {
-              items: nextItems,
-              stats: {
-                ...state.stats,
-                totalFoldersScanned: state.stats.totalFoldersScanned + Math.floor(Math.random() * 25) + 1,
-                spaceReclaimable: nextReclaimable,
-              },
-              logs: [
-                ...state.logs,
-                `[FOUND] node_modules detected in: ${match.path} (${(match.size / (1024 * 1024)).toFixed(1)} MB)`
-              ]
-            };
-          });
-        }
-        mockIndex++;
-      } else {
-        const randomDir = MOCK_LOG_DIRECTORIES[Math.floor(Math.random() * MOCK_LOG_DIRECTORIES.length)];
-        const subFolder = `sub-module-${Math.floor(Math.random() * 100)}`;
-        set((state) => ({
-          stats: {
-            ...state.stats,
-            totalFoldersScanned: state.stats.totalFoldersScanned + Math.floor(Math.random() * 15) + 1,
-          },
-          logs: [...state.logs, `[SCANNING] Directory: ${randomDir}\\${subFolder}`],
-        }));
-      }
-
-      if (mockIndex >= MOCK_PROJECTS.length && Math.random() > 0.8) {
-        clearInterval(scanInterval);
-        clearInterval(timerInterval);
-        
-        set((state) => {
-          const finalReclaimable = state.items
-            .filter(i => i.checked && !i.deleted)
-            .reduce((acc, curr) => acc + (curr.size ?? 0), 0);
-
-          return {
-            status: "completed",
-            stats: {
-              ...state.stats,
-              spaceReclaimable: finalReclaimable,
-            },
-            logs: [
-              ...state.logs,
-              `[SUCCESS] Filesystem indexing completed. Scanned ${state.stats.totalFoldersScanned} folders.`,
-              `[SUCCESS] Detected ${state.items.length} node_modules instances. Ready for safe sweeper operation.`
-            ],
-          };
-        });
-      }
-    }, 280);
   },
 
   pauseScan: () => {
@@ -822,11 +653,9 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
       return;
     }
 
-    if (scanInterval) clearInterval(scanInterval);
-    if (timerInterval) clearInterval(timerInterval);
     set({
       status: "paused",
-      logs: [...get().logs, "[SYSTEM] Scanning execution paused by developer request."],
+      logs: [...get().logs, "[SYSTEM] Scanning execution paused."],
     });
   },
 
@@ -838,8 +667,6 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
       return;
     }
 
-    if (scanInterval) clearInterval(scanInterval);
-    if (timerInterval) clearInterval(timerInterval);
     set({
       status: "idle",
       logs: [...get().logs, "[SYSTEM] Scanning execution aborted. Store cleared."],
@@ -865,8 +692,6 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
       return;
     }
 
-    if (scanInterval) clearInterval(scanInterval);
-    if (timerInterval) clearInterval(timerInterval);
     set({
       status: "idle",
       items: [],

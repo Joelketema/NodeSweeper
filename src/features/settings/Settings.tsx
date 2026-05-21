@@ -18,8 +18,6 @@ import {
 export const Settings: React.FC = () => {
   const { settings, updateSettings, addSearchRoot, removeSearchRoot, addToast } = useScannerStore();
   const {
-    theme,
-    setTheme,
     autoScanOnStartup,
     setAutoScanOnStartup,
     defaultSort,
@@ -154,38 +152,6 @@ export const Settings: React.FC = () => {
               </CardDescription>
             </CardHeader>
             <CardContent className="p-4 pt-0 space-y-4">
-              {/* Theme Selector */}
-              <div className="flex items-center justify-between gap-4 p-2.5 rounded-md border border-border bg-secondary/10">
-                <div className="space-y-0.5">
-                  <span className="text-xs font-semibold text-white">App Theme</span>
-                  <p className="text-2xs text-muted-foreground">Select a custom color tone for your workspace.</p>
-                </div>
-                <div className="flex bg-[#121212] border border-[#2a2a2a] p-0.5 rounded-md">
-                  <button
-                    type="button"
-                    onClick={() => setTheme("monochrome")}
-                    className={`text-[10px] font-semibold py-1 px-2.5 rounded transition-all cursor-pointer ${
-                      theme === "monochrome"
-                        ? "bg-white text-black font-bold"
-                        : "text-muted-foreground hover:text-white"
-                    }`}
-                  >
-                    Monochrome
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setTheme("developer")}
-                    className={`text-[10px] font-semibold py-1 px-2.5 rounded transition-all cursor-pointer ${
-                      theme === "developer"
-                        ? "bg-[#252830] text-white border border-[#3b82f6]/40 font-bold"
-                        : "text-muted-foreground hover:text-white"
-                    }`}
-                  >
-                    Developer
-                  </button>
-                </div>
-              </div>
-
               {/* Auto Scan on Startup Toggle */}
               <div className="flex items-start justify-between gap-4 p-2.5 rounded-md border border-border bg-secondary/10">
                 <div className="space-y-0.5 max-w-[80%]">
@@ -287,7 +253,7 @@ export const Settings: React.FC = () => {
               <form onSubmit={handleAddRoot} className="flex gap-2">
                 <input
                   type="text"
-                  placeholder="e.g. C:\Users\Developer\workspace"
+                  placeholder="e.g. C:\workspace\my-projects"
                   value={newRoot}
                   onChange={(e) => setNewRoot(e.target.value)}
                   className="flex-1 bg-secondary text-xs text-foreground placeholder-muted-foreground border border-border rounded-md py-2 px-3 focus:outline-none focus:border-white/40 focus:ring-0 font-mono"
