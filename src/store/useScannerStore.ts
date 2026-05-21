@@ -1,0 +1,377 @@
+import { create } from "zustand";
+
+export interface ScannedItem {
+  id: string;
+  path: string;
+  projectName: string;
+  size: number; // in bytes
+  lastModified: string;
+  checked: boolean;
+  deleted: boolean;
+}
+
+export interface ScanStats {
+  totalFoldersScanned: number;
+  spaceReclaimable: number; // Sum of checked items
+  spaceCleaned: number;
+  elapsedTime: number; // in ms
+}
+
+export interface ScanSettings {
+  dryRun: boolean;
+  moveToRecycleBin: boolean;
+  searchRoots: string[];
+}
+
+export type ScanStatus = "idle" | "scanning" | "paused" | "completed" | "cleaning";
+
+interface ScannerState {
+  status: ScanStatus;
+  items: ScannedItem[];
+  exclusions: string[];
+  stats: ScanStats;
+  settings: ScanSettings;
+  logs: string[];
+  
+  // Actions
+  startScan: () => void;
+  pauseScan: () => void;
+  stopScan: () => void;
+  resetScan: () => void;
+  toggleItem: (id: string) => void;
+  toggleAllItems: (checked: boolean) => void;
+  deleteSelected: () => Promise<void>;
+  addExclusion: (path: string) => void;
+  removeExclusion: (path: string) => void;
+  updateSettings: (settings: Partial<ScanSettings>) => void;
+  clearLogs: () => void;
+}
+
+// Mock project list for high-fidelity scanning simulation
+const MOCK_PROJECTS = [
+  { path: "C:\\Users\\Developer\\projects\\react-dashboard\\node_modules", size: 471859200, lastModified: "2 days ago", name: "react-dashboard" },
+  { path: "C:\\Dell Files\\misc\\NodeSweeper\\node_modules", size: 335544320, lastModified: "Just now", name: "NodeSweeper" },
+  { path: "D:\\Work\\client-portal\\node_modules", size: 1932735283, lastModified: "3 months ago", name: "client-portal" },
+  { path: "C:\\Users\\Developer\\Desktop\\sandbox-app\\node_modules", size: 293601280, lastModified: "1 year ago", name: "sandbox-app" },
+  { path: "E:\\Backup\\old-website\\node_modules", size: 891289600, lastModified: "4 years ago", name: "old-website" },
+  { path: "C:\\Users\\Developer\\workspace\\express-api\\node_modules", size: 188743680, lastModified: "1 month ago", name: "express-api" },
+  { path: "C:\\Users\\Developer\\projects\\nextjs-blog\\node_modules", size: 1288490188, lastModified: "5 days ago", name: "nextjs-blog" },
+  { path: "C:\\Users\\Developer\\source\\repos\\dotnet-angular\\ClientApp\\node_modules", size: 996147200, lastModified: "2 weeks ago", name: "dotnet-angular" },
+  { path: "C:\\Dell Files\\temp-test\\node_modules", size: 125829120, lastModified: "2 years ago", name: "temp-test" },
+];
+
+const MOCK_LOG_DIRECTORIES = [
+  "C:\\Users\\Developer\\AppData\\Local",
+  "C:\\Program Files\\Common Files",
+  "D:\\Work\\private-keys",
+  "C:\\Windows\\System32\\drivers",
+  "E:\\Archive\\source-code",
+  "C:\\Users\\Developer\\.cargo\\registry",
+  "C:\\Users\\Developer\\.npm\\_cacache",
+];
+
+let scanInterval: any = null;
+let timerInterval: any = null;
+
+export const useScannerStore = create<ScannerState>((set, get) => ({
+  status: "idle",
+  items: [],
+  exclusions: [
+    "C:\\Windows",
+    "C:\\Program Files",
+    "C:\\Program Files (x86)",
+    "C:\\Users\\Developer\\.git"
+  ],
+  stats: {
+    totalFoldersScanned: 0,
+    spaceReclaimable: 0,
+    spaceCleaned: 0,
+    elapsedTime: 0,
+  },
+  settings: {
+    dryRun: false,
+    moveToRecycleBin: true,
+    searchRoots: ["C:\\Users\\Developer", "D:\\Work", "E:\\Backup"],
+  },
+  logs: [],
+
+  clearLogs: () => set({ logs: [] }),
+
+  startScan: () => {
+    // Clear any existing intervals
+    if (scanInterval) clearInterval(scanInterval);
+    if (timerInterval) clearInterval(timerInterval);
+
+    const { exclusions } = get();
+
+    set({
+      status: "scanning",
+      items: [],
+      stats: {
+        totalFoldersScanned: 0,
+        spaceReclaimable: 0,
+        spaceCleaned: get().stats.spaceCleaned, // Keep history in active session
+        elapsedTime: 0,
+      },
+      logs: ["[SYSTEM] Initializing filesystems index...", "[SYSTEM] Scanning ranges defined in workspace..."],
+    });
+
+    let mockIndex = 0;
+    const startTime = Date.now();
+
+    // Start timer interval
+    timerInterval = setInterval(() => {
+      set((state) => ({
+        stats: {
+          ...state.stats,
+          elapsedTime: Date.now() - startTime,
+        },
+      }));
+    }, 87);
+
+    // Simulated directory traversal & search ticks
+    scanInterval = setInterval(() => {
+      // Randomly print scanning directory logs or add matched folders
+      if (Math.random() > 0.4 && mockIndex < MOCK_PROJECTS.length) {
+        // Match found!
+        const match = MOCK_PROJECTS[mockIndex];
+        const isExcluded = exclusions.some((excluded) => match.path.startsWith(excluded));
+        
+        if (isExcluded) {
+          set((state) => ({
+            logs: [...state.logs, `[EXCLUDED] Bypassing path: ${match.path}`],
+          }));
+        } else {
+          const newItem = {
+            id: `item-${mockIndex}`,
+            path: match.path,
+            projectName: match.name,
+            size: match.size,
+            lastModified: match.lastModified,
+            checked: true,
+            deleted: false,
+          };
+          
+          set((state) => {
+            const nextItems = [...state.items, newItem];
+            const nextReclaimable = nextItems
+              .filter(i => i.checked && !i.deleted)
+              .reduce((acc, curr) => acc + curr.size, 0);
+
+            return {
+              items: nextItems,
+              stats: {
+                ...state.stats,
+                totalFoldersScanned: state.stats.totalFoldersScanned + Math.floor(Math.random() * 25) + 1,
+                spaceReclaimable: nextReclaimable,
+              },
+              logs: [
+                ...state.logs,
+                `[FOUND] node_modules detected in: ${match.path} (${(match.size / (1024 * 1024)).toFixed(1)} MB)`
+              ]
+            };
+          });
+        }
+        mockIndex++;
+      } else {
+        // Just general traverse log
+        const randomDir = MOCK_LOG_DIRECTORIES[Math.floor(Math.random() * MOCK_LOG_DIRECTORIES.length)];
+        const subFolder = `sub-module-${Math.floor(Math.random() * 100)}`;
+        set((state) => ({
+          stats: {
+            ...state.stats,
+            totalFoldersScanned: state.stats.totalFoldersScanned + Math.floor(Math.random() * 15) + 1,
+          },
+          logs: [...state.logs, `[SCANNING] Directory: ${randomDir}\\${subFolder}`],
+        }));
+      }
+
+      // Finish condition
+      if (mockIndex >= MOCK_PROJECTS.length && Math.random() > 0.8) {
+        clearInterval(scanInterval);
+        clearInterval(timerInterval);
+        
+        set((state) => {
+          const finalReclaimable = state.items
+            .filter(i => i.checked && !i.deleted)
+            .reduce((acc, curr) => acc + curr.size, 0);
+
+          return {
+            status: "completed",
+            stats: {
+              ...state.stats,
+              spaceReclaimable: finalReclaimable,
+            },
+            logs: [
+              ...state.logs,
+              `[SUCCESS] Filesystem indexing completed. Scanned ${state.stats.totalFoldersScanned} folders.`,
+              `[SUCCESS] Detected ${state.items.length} node_modules instances. Ready for safe sweeper operation.`
+            ],
+          };
+        });
+      }
+    }, 280);
+  },
+
+  pauseScan: () => {
+    if (scanInterval) clearInterval(scanInterval);
+    if (timerInterval) clearInterval(timerInterval);
+    set({
+      status: "paused",
+      logs: [...get().logs, "[SYSTEM] Scanning execution paused by developer request."],
+    });
+  },
+
+  stopScan: () => {
+    if (scanInterval) clearInterval(scanInterval);
+    if (timerInterval) clearInterval(timerInterval);
+    set({
+      status: "idle",
+      logs: [...get().logs, "[SYSTEM] Scanning execution aborted. Store cleared."],
+    });
+  },
+
+  resetScan: () => {
+    if (scanInterval) clearInterval(scanInterval);
+    if (timerInterval) clearInterval(timerInterval);
+    set({
+      status: "idle",
+      items: [],
+      stats: {
+        totalFoldersScanned: 0,
+        spaceReclaimable: 0,
+        spaceCleaned: 0,
+        elapsedTime: 0,
+      },
+      logs: ["[SYSTEM] Scanner state hard reset complete."],
+    });
+  },
+
+  toggleItem: (id: string) => {
+    set((state) => {
+      const nextItems = state.items.map((item) =>
+        item.id === id ? { ...item, checked: !item.checked } : item
+      );
+      const nextReclaimable = nextItems
+        .filter((i) => i.checked && !i.deleted)
+        .reduce((acc, curr) => acc + curr.size, 0);
+
+      return {
+        items: nextItems,
+        stats: {
+          ...state.stats,
+          spaceReclaimable: nextReclaimable,
+        },
+      };
+    });
+  },
+
+  toggleAllItems: (checked: boolean) => {
+    set((state) => {
+      const nextItems = state.items.map((item) =>
+        item.deleted ? item : { ...item, checked }
+      );
+      const nextReclaimable = nextItems
+        .filter((i) => i.checked && !i.deleted)
+        .reduce((acc, curr) => acc + curr.size, 0);
+
+      return {
+        items: nextItems,
+        stats: {
+          ...state.stats,
+          spaceReclaimable: nextReclaimable,
+        },
+      };
+    });
+  },
+
+  deleteSelected: async () => {
+    const { items, settings, logs } = get();
+    const selected = items.filter((item) => item.checked && !item.deleted);
+
+    if (selected.length === 0) return;
+
+    set({
+      status: "cleaning",
+      logs: [
+        ...logs,
+        `[SWEEPER] Beginning safe sweeping process...`,
+        `[SWEEPER] Mode: ${settings.dryRun ? "DRY RUN (MOCK CLEAN)" : "CLEAN DIRECT"}`,
+        `[SWEEPER] Targets: ${selected.length} items slated for sweeping.`
+      ],
+    });
+
+    let currentIdx = 0;
+    
+    return new Promise<void>((resolve) => {
+      const deleteInterval = setInterval(() => {
+        if (currentIdx < selected.length) {
+          const item = selected[currentIdx];
+          
+          set((state) => {
+            const nextItems = state.items.map((i) =>
+              i.id === item.id ? { ...i, deleted: true, checked: false } : i
+            );
+            
+            const freedBytes = state.settings.dryRun ? 0 : item.size;
+            
+            return {
+              items: nextItems,
+              stats: {
+                ...state.stats,
+                spaceCleaned: state.stats.spaceCleaned + freedBytes,
+                spaceReclaimable: nextItems
+                  .filter((i) => i.checked && !i.deleted)
+                  .reduce((acc, curr) => acc + curr.size, 0),
+              },
+              logs: [
+                ...state.logs,
+                state.settings.dryRun
+                  ? `[DRY-RUN] Would delete: ${item.path} (Bypassed: freed simulated ${(item.size / (1024 * 1024)).toFixed(1)} MB)`
+                  : `[DELETING] Safe removal of: ${item.path}... done. (Freed ${(item.size / (1024 * 1024)).toFixed(1)} MB)`
+              ],
+            };
+          });
+          currentIdx++;
+        } else {
+          clearInterval(deleteInterval);
+          set((state) => ({
+            status: "idle",
+            logs: [
+              ...state.logs,
+              `[SUCCESS] Safe sweeping completed! Freed a total of ${(state.stats.spaceCleaned / (1024 * 1024 * 1024)).toFixed(2)} GB in session.`
+            ],
+          }));
+          resolve();
+        }
+      }, 500);
+    });
+  },
+
+  addExclusion: (path: string) => {
+    if (!path) return;
+    set((state) => {
+      if (state.exclusions.includes(path)) return state;
+      return {
+        exclusions: [...state.exclusions, path],
+        logs: [...state.logs, `[SYSTEM] Added exclusion path: ${path}`],
+      };
+    });
+  },
+
+  removeExclusion: (path: string) => {
+    set((state) => ({
+      exclusions: state.exclusions.filter((e) => e !== path),
+      logs: [...state.logs, `[SYSTEM] Removed exclusion path: ${path}`],
+    }));
+  },
+
+  updateSettings: (newSettings: Partial<ScanSettings>) => {
+    set((state) => ({
+      settings: {
+        ...state.settings,
+        ...newSettings,
+      },
+    }));
+  },
+}));
