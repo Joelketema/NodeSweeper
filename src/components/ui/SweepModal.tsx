@@ -43,20 +43,11 @@ export const SweepModal: React.FC = () => {
     .reduce((acc, curr) => acc + (curr.size ?? 0), 0);
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#050507]/80 backdrop-blur-md transition-all duration-300 font-sans select-none animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 transition-all duration-300 font-sans select-none animate-in fade-in duration-200">
       
       {/* Modal Dialog Frame */}
-      <div className="relative w-full max-w-lg bg-[#0c0c10]/95 border border-[#1f1f2a]/90 rounded-xl shadow-2xl p-6 overflow-hidden max-h-[90vh] flex flex-col justify-between transition-transform duration-300 scale-100 animate-in zoom-in-95 duration-200">
+      <div className="relative w-full max-w-lg bg-[#0c0c0c] border border-border rounded-md shadow-2xl p-6 overflow-hidden max-h-[90vh] flex flex-col justify-between transition-transform duration-300 scale-100 animate-in zoom-in-95 duration-200">
         
-        {/* Sleek top glowing border line */}
-        <div className={`absolute top-0 inset-x-0 h-1 bg-gradient-to-r ${
-          deleteStatus === "confirming" ? "from-indigo-600 to-purple-600" :
-          deleteStatus === "deleting" ? "from-indigo-500 via-indigo-400 to-purple-500 animate-pulse" :
-          deleteStatus === "completed" ? "from-emerald-500 to-emerald-400" :
-          deleteStatus === "cancelled" ? "from-amber-500 to-amber-400" :
-          "from-red-600 to-red-500"
-        }`} />
-
         {/* Modal Close Button (available in non-deleting states for safety) */}
         {deleteStatus !== "deleting" && (
           <button
@@ -72,24 +63,24 @@ export const SweepModal: React.FC = () => {
         {deleteStatus === "confirming" && (
           <div className="space-y-5">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 flex items-center justify-center">
+              <div className="w-10 h-10 rounded-md bg-secondary text-white border border-border flex items-center justify-center">
                 <Trash2 className="w-5 h-5" />
               </div>
               <div>
                 <h3 className="text-sm font-bold text-white tracking-wide">Developer Sweep Confirmation</h3>
-                <p className="text-3xs text-muted-foreground mt-0.5">Please verify targets before executing sweeping procedures.</p>
+                <p className="text-3xs text-muted mt-0.5">Please verify targets before executing sweeping procedures.</p>
               </div>
             </div>
 
             {/* Folder Metrics Dashboard */}
-            <div className="grid grid-cols-2 gap-3 p-3.5 rounded-lg border border-border/40 bg-[#07070b]/60 font-mono">
+            <div className="grid grid-cols-2 gap-3 p-3.5 rounded-md border border-border bg-secondary/15 font-mono">
               <div className="space-y-0.5">
-                <span className="text-4xs text-muted-foreground/60 uppercase tracking-widest leading-none">TARGET FOLDERS</span>
-                <p className="text-base font-extrabold text-white">{selectedCount}</p>
+                <span className="text-4xs text-muted uppercase tracking-widest leading-none">TARGET FOLDERS</span>
+                <p className="text-base font-bold text-white">{selectedCount}</p>
               </div>
               <div className="space-y-0.5">
-                <span className="text-4xs text-muted-foreground/60 uppercase tracking-widest leading-none">RECLAIMABLE SPACE</span>
-                <p className="text-base font-extrabold text-indigo-300 font-mono">
+                <span className="text-4xs text-muted uppercase tracking-widest leading-none">RECLAIMABLE SPACE</span>
+                <p className="text-base font-bold text-white font-mono">
                   {formatBytes(reclaimableSize)}
                 </p>
               </div>
@@ -97,29 +88,29 @@ export const SweepModal: React.FC = () => {
 
             {/* Dry Run simulation notice */}
             {settings.dryRun && (
-              <div className="flex items-start gap-2.5 p-3 rounded-lg border border-purple-500/20 bg-purple-500/5 text-purple-300">
-                <Sparkles className="w-4 h-4 text-purple-400 flex-shrink-0 mt-0.5" />
+              <div className="flex items-start gap-2.5 p-3 rounded-md border border-border bg-secondary/10 text-white">
+                <Sparkles className="w-4 h-4 text-white flex-shrink-0 mt-0.5" />
                 <div className="text-3xs leading-relaxed">
                   <span className="font-bold">Simulation Mode Active (Dry Run)</span>
-                  <p className="text-muted-foreground/80 mt-0.5">The engine will simulate deleting all target directories to test performance, but no actual drive alterations will be committed.</p>
+                  <p className="text-muted mt-0.5">The engine will simulate deleting all target directories to test performance, but no actual drive alterations will be committed.</p>
                 </div>
               </div>
             )}
 
             {/* Security Alerts */}
-            <div className={`flex items-start gap-2.5 p-3 rounded-lg border ${
+            <div className={`flex items-start gap-2.5 p-3 rounded-md border ${
               settings.moveToRecycleBin
-                ? "border-emerald-500/20 bg-emerald-500/5 text-emerald-400"
-                : "border-red-500/20 bg-red-500/5 text-red-400"
+                ? "border-border bg-secondary/15 text-white"
+                : "border-red-950 bg-red-950/15 text-red-400"
             }`}>
               <ShieldAlert className={`w-4 h-4 flex-shrink-0 mt-0.5 ${
-                settings.moveToRecycleBin ? "text-emerald-400" : "text-red-400"
+                settings.moveToRecycleBin ? "text-muted" : "text-red-500"
               }`} />
               <div className="text-3xs leading-relaxed">
                 <span className="font-bold">
                   {settings.moveToRecycleBin ? "Recycle Bin Protection Active" : "Warning: Permanent Wiping Enabled"}
                 </span>
-                <p className="text-muted-foreground/80 mt-0.5">
+                <p className="text-muted mt-0.5">
                   {settings.moveToRecycleBin
                     ? "Target directories will be moved safely to the Recycle Bin. In case of developer accidents, folders can be restored back instantly."
                     : "Directories will be destroyed permanently from target disk sectors. This will bypass the Recycle Bin completely and cannot be undone."}
@@ -156,8 +147,8 @@ export const SweepModal: React.FC = () => {
                   cx="56"
                   cy="56"
                   r="48"
-                  className="stroke-border/40"
-                  strokeWidth="6"
+                  className="stroke-border"
+                  strokeWidth="3"
                   fill="transparent"
                 />
                 {/* Filling indicator */}
@@ -165,8 +156,8 @@ export const SweepModal: React.FC = () => {
                   cx="56"
                   cy="56"
                   r="48"
-                  className="stroke-indigo-500 transition-all duration-300 ease-out"
-                  strokeWidth="6"
+                  className="stroke-white transition-all duration-300 ease-out"
+                  strokeWidth="3"
                   fill="transparent"
                   strokeDasharray={2 * Math.PI * 48}
                   strokeDashoffset={2 * Math.PI * 48 * (1 - progressPercent / 100)}
@@ -176,20 +167,20 @@ export const SweepModal: React.FC = () => {
               {/* Text overlay in the middle of SVG */}
               <div className="absolute flex flex-col items-center justify-center font-mono">
                 <span className="text-lg font-black text-white leading-none">{progressPercent}%</span>
-                <span className="text-4xs text-muted-foreground/80 font-bold uppercase tracking-wider mt-1">CLEANED</span>
+                <span className="text-4xs text-muted font-semibold uppercase tracking-wider mt-1">CLEANED</span>
               </div>
             </div>
 
             <div className="text-center space-y-1.5 w-full">
-              <span className="text-indigo-400 text-3xs font-extrabold uppercase tracking-widest font-mono">
+              <span className="text-white text-3xs font-semibold uppercase tracking-widest font-mono">
                 Wiping dependency trees...
               </span>
-              <h4 className="text-xs font-bold text-white leading-none">
+              <h4 className="text-xs font-semibold text-white leading-none">
                 Sweeping Folder {deletedCount} of {totalCount}
               </h4>
               
               {/* Active path scrolling marquee */}
-              <div className="bg-[#07070b]/60 border border-border/20 rounded p-2 text-4xs font-mono text-muted-foreground/60 w-full overflow-hidden text-ellipsis whitespace-nowrap select-text cursor-default">
+              <div className="bg-secondary/20 border border-border rounded p-2 text-4xs font-mono text-muted w-full overflow-hidden text-ellipsis whitespace-nowrap select-text cursor-default">
                 {deleteProgress?.currentPath}
               </div>
             </div>
@@ -198,7 +189,7 @@ export const SweepModal: React.FC = () => {
             <Button
               variant="outline"
               size="sm"
-              className="border-red-500/25 hover:bg-red-500/10 hover:text-red-400 h-8 px-4"
+              className="hover:bg-secondary hover:text-white h-8 px-4"
               onClick={cancelDeletion}
             >
               Cancel Deletion
@@ -210,26 +201,26 @@ export const SweepModal: React.FC = () => {
         {deleteStatus === "completed" && (
           <div className="space-y-5">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center justify-center animate-bounce">
+              <div className="w-10 h-10 rounded-md bg-secondary text-white border border-border flex items-center justify-center">
                 <CheckCircle2 className="w-5 h-5" />
               </div>
               <div>
                 <h3 className="text-sm font-bold text-white tracking-wide">Storage Safely Reclaimed</h3>
-                <p className="text-3xs text-muted-foreground mt-0.5">Sweep operation finalized. Storage directories cleared.</p>
+                <p className="text-3xs text-muted mt-0.5">Sweep operation finalized. Storage directories cleared.</p>
               </div>
             </div>
 
             {/* Reclaim breakdown card */}
-            <div className="p-4 rounded-lg border border-border/40 bg-[#07070b]/60 text-center font-sans space-y-1">
-              <span className="text-4xs text-muted-foreground/60 uppercase tracking-widest font-mono leading-none">TOTAL SESSION STORAGE FREED</span>
-              <h4 className="text-xl font-black text-emerald-400 font-mono">
+            <div className="p-4 rounded-md border border-border bg-secondary/15 text-center font-sans space-y-1">
+              <span className="text-4xs text-muted uppercase tracking-widest font-mono leading-none">TOTAL SESSION STORAGE FREED</span>
+              <h4 className="text-xl font-bold text-white font-mono">
                 {formatBytes(sessionFreed)}
               </h4>
             </div>
 
-            <div className="text-3xs text-muted-foreground leading-normal bg-[#0a0a0d] p-3 rounded-lg border border-border/30">
+            <div className="text-3xs text-muted leading-normal bg-[#0a0a0a] p-3 rounded-md border border-border">
               <p className="font-semibold text-white">Wiped Items Summary:</p>
-              <ul className="list-disc pl-4 space-y-1 mt-1 font-mono text-muted-foreground/80 select-text">
+              <ul className="list-disc pl-4 space-y-1 mt-1 font-mono text-muted select-text">
                 <li>Total node_modules deleted: {items.filter(i => i.deleted).length} folders</li>
                 <li>Simulated dry-run: {settings.dryRun ? "Yes (mock storage freed)" : "No (physical storage freed)"}</li>
                 <li>Deleted destination: {settings.moveToRecycleBin && !settings.dryRun ? "Recycle Bin" : "Permanent Erasure"}</li>
@@ -249,23 +240,23 @@ export const SweepModal: React.FC = () => {
         {deleteStatus === "cancelled" && (
           <div className="space-y-5">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-amber-500/10 text-amber-400 border border-amber-500/20 flex items-center justify-center">
+              <div className="w-10 h-10 rounded-md bg-secondary text-white border border-border flex items-center justify-center">
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div>
                 <h3 className="text-sm font-bold text-white tracking-wide">Sweeper Interrupted</h3>
-                <p className="text-3xs text-muted-foreground mt-0.5">The delete operation was safely halted mid-way.</p>
+                <p className="text-3xs text-muted mt-0.5">The delete operation was safely halted mid-way.</p>
               </div>
             </div>
 
-            <div className="p-4 rounded-lg border border-border/40 bg-[#07070b]/60 text-center font-sans space-y-1">
-              <span className="text-4xs text-muted-foreground/60 uppercase tracking-widest font-mono leading-none">PARTIAL STORAGE CLEANED</span>
-              <h4 className="text-xl font-black text-amber-400 font-mono">
+            <div className="p-4 rounded-md border border-border bg-secondary/15 text-center font-sans space-y-1">
+              <span className="text-4xs text-muted uppercase tracking-widest font-mono leading-none">PARTIAL STORAGE CLEANED</span>
+              <h4 className="text-xl font-bold text-white font-mono">
                 {formatBytes(sessionFreed)}
               </h4>
             </div>
 
-            <p className="text-3xs text-muted-foreground leading-relaxed">
+            <p className="text-3xs text-muted leading-relaxed">
               The operation was cancelled by developer override. Remaining folders in the cue were safely skipped. Any directories deleted prior to the cancellation have been processed.
             </p>
 
@@ -282,28 +273,28 @@ export const SweepModal: React.FC = () => {
         {deleteStatus === "failed" && (
           <div className="space-y-4">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-red-500/10 text-red-400 border border-red-500/20 flex items-center justify-center">
+              <div className="w-10 h-10 rounded-md bg-secondary text-white border border-border flex items-center justify-center">
                 <FolderLock className="w-5 h-5" />
               </div>
               <div>
                 <h3 className="text-sm font-bold text-white tracking-wide">Sweeper Completed with Locked Items</h3>
-                <p className="text-3xs text-muted-foreground mt-0.5">We encountered locked or protected directories during execution.</p>
+                <p className="text-3xs text-muted mt-0.5">We encountered locked or protected directories during execution.</p>
               </div>
             </div>
 
-            <div className="p-3 bg-[#0d0d12]/50 border border-red-500/20 rounded-lg text-3xs text-red-400 flex items-center gap-2">
+            <div className="p-3 bg-[#0c0c0c] border border-border rounded-md text-3xs text-white flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 flex-shrink-0" />
-              <p className="leading-normal">
-                Skipped <span className="font-bold">{failedPaths.length} folders</span> due to system permission blocks, administration limits, or active processes locking dependencies.
+              <p className="leading-normal text-muted">
+                Skipped <span className="font-bold text-white">{failedPaths.length} folders</span> due to system permission blocks, administration limits, or active processes locking dependencies.
               </p>
             </div>
 
             {/* Locked Folders Terminal Listing */}
             <div className="space-y-1">
-              <span className="text-4xs text-muted-foreground/60 uppercase tracking-widest font-mono font-bold leading-none px-1">
+              <span className="text-4xs text-muted uppercase tracking-widest font-mono font-bold leading-none px-1">
                 LOCKED DIRECTORY LISTING ({failedPaths.length})
               </span>
-              <div className="bg-[#050507] border border-border/40 rounded-lg p-2.5 max-h-[120px] overflow-y-auto font-mono text-3xs text-muted-foreground/80 divide-y divide-border/20 select-text cursor-default scrollbar-thin">
+              <div className="bg-black border border-border rounded-md p-2.5 max-h-[120px] overflow-y-auto font-mono text-3xs text-muted divide-y divide-border/20 select-text cursor-default scrollbar-thin">
                 {failedPaths.map((path) => (
                   <div key={path} className="py-1 first:pt-0 last:pb-0 truncate" title={path}>
                     {path}
@@ -318,9 +309,9 @@ export const SweepModal: React.FC = () => {
                 Dismiss
               </Button>
               <Button
-                variant="primary"
+                variant="outline"
                 size="sm"
-                className="gap-1.5 bg-amber-500/10 border-amber-500/30 text-amber-400 hover:bg-amber-500/20 hover:text-amber-300"
+                className="gap-1.5 hover:bg-secondary hover:text-white"
                 onClick={() => startDeletion(failedPaths)}
               >
                 <RefreshCw className="w-3.5 h-3.5" /> Retry Locked Paths

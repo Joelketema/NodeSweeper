@@ -89,13 +89,13 @@ export const Dashboard: React.FC = () => {
 
   // Log style colorizer
   const getLogColor = (log: string) => {
-    if (log.startsWith("[SUCCESS]")) return "text-emerald-400 font-semibold";
-    if (log.startsWith("[FOUND]")) return "text-indigo-400 font-medium";
-    if (log.startsWith("[EXCLUDED]")) return "text-amber-500/80";
-    if (log.startsWith("[DELETING]")) return "text-red-400";
-    if (log.startsWith("[SYSTEM]")) return "text-blue-400";
-    if (log.startsWith("[DRY-RUN]")) return "text-purple-400";
-    return "text-muted-foreground";
+    if (log.startsWith("[SUCCESS]")) return "text-white font-medium";
+    if (log.startsWith("[FOUND]")) return "text-white/90";
+    if (log.startsWith("[EXCLUDED]")) return "text-muted/80";
+    if (log.startsWith("[DELETING]")) return "text-white/70";
+    if (log.startsWith("[SYSTEM]")) return "text-white/60";
+    if (log.startsWith("[DRY-RUN]")) return "text-white/80";
+    return "text-muted";
   };
 
   return (
@@ -106,7 +106,7 @@ export const Dashboard: React.FC = () => {
           <h1 className="text-xl font-bold text-white flex items-center gap-2">
             Developer Sweeper Dashboard
             {settings.dryRun && (
-              <Badge variant="purple" className="h-5">DRY RUN ACTIVE</Badge>
+              <Badge variant="secondary" className="h-5 border-border">DRY RUN ACTIVE</Badge>
             )}
           </h1>
           <p className="text-xs text-muted-foreground">
@@ -151,16 +151,16 @@ export const Dashboard: React.FC = () => {
 
       {/* Progress & Active Status Alert */}
       {(status === "scanning" || status === "cleaning" || status === "paused") && (
-        <Card className="border-indigo-500/20 bg-indigo-500/5 animate-pulse-glow">
+        <Card className="border-border bg-card">
           <CardContent className="p-4 flex flex-col space-y-2">
             <div className="flex items-center justify-between text-xs">
-              <span className="text-indigo-400 font-semibold uppercase tracking-wider flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-indigo-500 animate-ping" />
+              <span className="text-foreground font-semibold uppercase tracking-wider flex items-center gap-1.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
                 {status === "scanning" && "Filesystem Analysis in Progress"}
                 {status === "paused" && "Analysis Paused"}
                 {status === "cleaning" && "Executing Sweeping Sequence"}
               </span>
-              <span className="text-muted-foreground font-mono">
+              <span className="text-muted font-mono">
                 {getProgressValue()}%
               </span>
             </div>
@@ -171,56 +171,56 @@ export const Dashboard: React.FC = () => {
 
       {/* Stats Cards Section */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <Card className="hover:border-indigo-500/30 transition-all duration-300">
+        <Card className="hover:border-border/80 transition-colors">
           <CardContent className="p-4 flex items-center gap-4">
-            <div className="p-2.5 rounded-lg bg-indigo-500/10 text-indigo-400">
+            <div className="text-muted">
               <HardDrive className="w-5 h-5" />
             </div>
             <div>
-              <p className="text-2xs text-muted-foreground uppercase font-bold tracking-wider">Reclaimable</p>
-              <h3 className="text-lg font-extrabold text-white font-mono mt-0.5">
+              <p className="text-2xs text-muted uppercase font-semibold tracking-wider">Reclaimable</p>
+              <h3 className="text-lg font-bold text-white font-mono mt-0.5">
                 {formatBytes(stats.spaceReclaimable)}
               </h3>
             </div>
           </CardContent>
         </Card>
 
-        <Card className="hover:border-emerald-500/30 transition-all duration-300">
+        <Card className="hover:border-border/80 transition-colors">
           <CardContent className="p-4 flex items-center gap-4">
-            <div className="p-2.5 rounded-lg bg-emerald-500/10 text-emerald-400">
+            <div className="text-muted">
               <ShieldCheck className="w-5 h-5" />
             </div>
             <div>
-              <p className="text-2xs text-muted-foreground uppercase font-bold tracking-wider">Storage Cleaned</p>
-              <h3 className="text-lg font-extrabold text-white font-mono mt-0.5">
+              <p className="text-2xs text-muted uppercase font-semibold tracking-wider">Storage Cleaned</p>
+              <h3 className="text-lg font-bold text-white font-mono mt-0.5">
                 {formatBytes(stats.spaceCleaned)}
               </h3>
             </div>
           </CardContent>
         </Card>
 
-        <Card className="hover:border-blue-500/30 transition-all duration-300">
+        <Card className="hover:border-border/80 transition-colors">
           <CardContent className="p-4 flex items-center gap-4">
-            <div className="p-2.5 rounded-lg bg-blue-500/10 text-blue-400">
+            <div className="text-muted">
               <FolderDot className="w-5 h-5" />
             </div>
             <div>
-              <p className="text-2xs text-muted-foreground uppercase font-bold tracking-wider">Folders Scanned</p>
-              <h3 className="text-lg font-extrabold text-white font-mono mt-0.5">
+              <p className="text-2xs text-muted uppercase font-semibold tracking-wider">Folders Scanned</p>
+              <h3 className="text-lg font-bold text-white font-mono mt-0.5">
                 {stats.totalFoldersScanned}
               </h3>
             </div>
           </CardContent>
         </Card>
 
-        <Card className="hover:border-purple-500/30 transition-all duration-300">
+        <Card className="hover:border-border/80 transition-colors">
           <CardContent className="p-4 flex items-center gap-4">
-            <div className="p-2.5 rounded-lg bg-purple-500/10 text-purple-400">
+            <div className="text-muted">
               <Clock className="w-5 h-5" />
             </div>
             <div>
-              <p className="text-2xs text-muted-foreground uppercase font-bold tracking-wider">Duration</p>
-              <h3 className="text-lg font-extrabold text-white font-mono mt-0.5">
+              <p className="text-2xs text-muted uppercase font-semibold tracking-wider">Duration</p>
+              <h3 className="text-lg font-bold text-white font-mono mt-0.5">
                 {formatDuration(stats.elapsedTime)}
               </h3>
             </div>
@@ -233,22 +233,22 @@ export const Dashboard: React.FC = () => {
         <div className="p-4 border-b border-border/50 flex flex-col md:flex-row md:items-center justify-between gap-3">
           {/* Search */}
           <div className="relative flex-1 max-w-sm">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted" />
             <input
               type="text"
               placeholder="Filter by project or path..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-[#151518] text-sm text-foreground placeholder-muted-foreground border border-border/80 rounded-md py-2 pl-9 pr-4 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500/50"
+              className="w-full bg-secondary text-sm text-foreground placeholder-muted border border-border rounded-md py-2 pl-9 pr-4 focus:outline-none focus:border-white/40 focus:ring-0"
             />
           </div>
 
-          <div className="flex items-center gap-4 text-xs text-muted-foreground">
+          <div className="flex items-center gap-4 text-xs text-muted">
             <div>
               Total: <span className="text-white font-mono font-semibold">{activeItems.length}</span> projects
             </div>
             <div>
-              Checked: <span className="text-indigo-400 font-mono font-semibold">{selectedItems.length}</span> selected
+              Checked: <span className="text-white font-mono font-semibold">{selectedItems.length}</span> selected
             </div>
           </div>
         </div>
@@ -270,17 +270,17 @@ export const Dashboard: React.FC = () => {
           ) : (
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-border/40 text-muted-foreground text-xs uppercase bg-[#0d0d11]/40 font-semibold">
+                <tr className="border-b border-border/40 text-muted text-xs uppercase bg-secondary/40 font-semibold">
                   <th className="py-3 px-4 w-10">
                     <button
                       onClick={handleToggleAll}
-                      className="text-muted-foreground hover:text-white transition-colors"
+                      className="text-muted hover:text-white transition-colors"
                     >
                       {allChecked ? (
-                        <CheckSquare className="w-4 h-4 text-indigo-400" />
+                        <CheckSquare className="w-4 h-4 text-white" />
                       ) : someChecked ? (
-                        <div className="w-4 h-4 bg-indigo-500/20 border border-indigo-500/50 rounded flex items-center justify-center">
-                          <div className="w-2 h-0.5 bg-indigo-400" />
+                        <div className="w-4 h-4 bg-white/10 border border-white/40 rounded flex items-center justify-center">
+                          <div className="w-2 h-0.5 bg-white" />
                         </div>
                       ) : (
                         <Square className="w-4 h-4" />
@@ -297,18 +297,18 @@ export const Dashboard: React.FC = () => {
                 {filteredItems.map((item) => (
                   <tr
                     key={item.id}
-                    className={`hover:bg-[#151518]/50 transition-colors group cursor-pointer ${
-                      item.checked ? "bg-indigo-500/5" : ""
+                    className={`hover:bg-secondary/40 transition-colors group cursor-pointer ${
+                      item.checked ? "bg-secondary/20" : ""
                     }`}
                     onClick={() => toggleItem(item.id)}
                   >
                     <td className="py-3 px-4" onClick={(e) => e.stopPropagation()}>
                       <button
                         onClick={() => toggleItem(item.id)}
-                        className="text-muted-foreground hover:text-white transition-colors"
+                        className="text-muted hover:text-white transition-colors"
                       >
                         {item.checked ? (
-                          <CheckSquare className="w-4 h-4 text-indigo-400" />
+                          <CheckSquare className="w-4 h-4 text-white" />
                         ) : (
                           <Square className="w-4 h-4" />
                         )}
@@ -316,17 +316,17 @@ export const Dashboard: React.FC = () => {
                     </td>
                     <td className="py-3 px-2 font-semibold text-white max-w-[120px] truncate">
                       <div className="flex items-center gap-2">
-                        <FileCode className="w-3.5 h-3.5 text-muted-foreground/60 group-hover:text-indigo-400 transition-colors" />
+                        <FileCode className="w-3.5 h-3.5 text-muted/60 group-hover:text-white transition-colors" />
                         {item.projectName}
                       </div>
                     </td>
-                    <td className="py-3 px-4 font-mono text-muted-foreground/80 group-hover:text-foreground transition-colors select-text">
+                    <td className="py-3 px-4 font-mono text-muted/80 group-hover:text-foreground transition-colors select-text">
                       {truncatePath(item.path)}
                     </td>
                     <td className="py-3 px-4 text-right font-mono font-semibold text-white">
                       {item.size === null ? (
-                        <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-indigo-500/10 border border-indigo-500/25 text-indigo-400 text-3xs font-medium animate-pulse">
-                          <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-ping" />
+                        <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-secondary border border-border text-muted text-3xs font-medium animate-pulse">
+                          <span className="w-1.5 h-1.5 rounded-full bg-muted animate-pulse" />
                           Calculating...
                         </div>
                       ) : (
@@ -349,16 +349,16 @@ export const Dashboard: React.FC = () => {
       </Card>
 
       {/* Terminal Log Console */}
-      <Card className="border border-border/80 bg-[#060608]">
+      <Card className="border border-border bg-[#000000]">
         <div
-          className="px-4 py-2 border-b border-border/40 flex items-center justify-between cursor-pointer select-none bg-[#0a0a0d]"
+          className="px-4 py-2 border-b border-border flex items-center justify-between cursor-pointer select-none bg-[#0a0a0a]"
           onClick={() => setShowConsole(!showConsole)}
         >
-          <div className="flex items-center gap-2 text-xs font-semibold text-[#a1a1aa]">
-            <Terminal className="w-3.5 h-3.5 text-indigo-400" />
+          <div className="flex items-center gap-2 text-xs font-semibold text-muted">
+            <Terminal className="w-3.5 h-3.5 text-white" />
             Sweeper STDOUT Terminal Output
             {logs.length > 0 && (
-              <span className="bg-[#18181b] px-1.5 py-0.5 rounded text-2xs font-mono font-normal">
+              <span className="bg-secondary px-1.5 py-0.5 rounded text-2xs font-mono font-normal text-white">
                 {logs.length} entries
               </span>
             )}
@@ -370,29 +370,29 @@ export const Dashboard: React.FC = () => {
                   e.stopPropagation();
                   clearLogs();
                 }}
-                className="text-2xs text-muted-foreground hover:text-white transition-colors mr-2 px-1 py-0.5 bg-[#131317] border border-[#222227] rounded"
+                className="text-2xs text-muted hover:text-white transition-colors mr-2 px-1 py-0.5 bg-secondary border border-border rounded"
               >
                 Clear Output
               </button>
             )}
             {showConsole ? (
-              <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />
+              <ChevronDown className="w-3.5 h-3.5 text-muted" />
             ) : (
-              <ChevronUp className="w-3.5 h-3.5 text-muted-foreground" />
+              <ChevronUp className="w-3.5 h-3.5 text-muted" />
             )}
           </div>
         </div>
 
         {showConsole && (
-          <div className="p-3 bg-[#050507] h-[150px] overflow-y-auto font-mono text-2xs leading-relaxed space-y-1.5">
+          <div className="p-3 bg-[#000000] h-[150px] overflow-y-auto font-mono text-2xs leading-relaxed space-y-1.5 border-t border-border/40">
             {logs.length === 0 ? (
-              <div className="text-muted-foreground/45 italic flex items-center justify-center h-full">
+              <div className="text-muted/45 italic flex items-center justify-center h-full">
                 Console empty. Scanning will pipe stdout here...
               </div>
             ) : (
               logs.map((log, idx) => (
                 <div key={idx} className={getLogColor(log)}>
-                  <span className="text-[#43434d] select-none mr-2 font-mono">{`[${idx + 1}]`}</span>
+                  <span className="text-muted/50 select-none mr-2 font-mono">{`[${idx + 1}]`}</span>
                   {log}
                 </div>
               ))

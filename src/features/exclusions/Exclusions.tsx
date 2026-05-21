@@ -42,7 +42,7 @@ export const Exclusions: React.FC = () => {
           <Card>
             <CardHeader className="p-4">
               <CardTitle className="text-sm font-bold flex items-center gap-2">
-                <Plus className="w-4 h-4 text-indigo-400" />
+                <Plus className="w-4 h-4 text-white" />
                 Add Custom Exclusion
               </CardTitle>
               <CardDescription className="text-2xs">
@@ -57,7 +57,7 @@ export const Exclusions: React.FC = () => {
                     placeholder="e.g. C:\Developer\archive"
                     value={newPath}
                     onChange={(e) => setNewPath(e.target.value)}
-                    className="w-full bg-[#151518] text-xs text-foreground placeholder-muted-foreground border border-border/80 rounded-md py-2 px-3 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500/50 font-mono"
+                    className="w-full bg-secondary text-xs text-foreground placeholder-muted border border-border rounded-md py-2 px-3 focus:outline-none focus:border-white/40 focus:ring-0 font-mono"
                   />
                 </div>
                 <Button type="submit" variant="primary" className="w-full h-9 text-xs">
@@ -67,10 +67,10 @@ export const Exclusions: React.FC = () => {
             </CardContent>
           </Card>
 
-          <Card className="border-emerald-500/10 bg-emerald-500/5">
-            <CardContent className="p-4 space-y-2 text-2xs leading-relaxed text-emerald-400/90">
-              <div className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-emerald-400">
-                <ShieldCheck className="w-4 h-4" /> System Guardrails Active
+          <Card className="border-border bg-card">
+            <CardContent className="p-4 space-y-2 text-2xs leading-relaxed text-muted">
+              <div className="flex items-center gap-1.5 font-semibold uppercase tracking-wider text-white">
+                <ShieldCheck className="w-4 h-4 text-muted" /> System Guardrails Active
               </div>
               <p>
                 Core operating system files and common program structures are automatically locked by NodeSweeper's internal protection engine to prevent unintended application failures.
@@ -82,10 +82,10 @@ export const Exclusions: React.FC = () => {
         {/* Right Side: Exclusions List */}
         <div className="md:col-span-2 space-y-4">
           <Card className="flex flex-col">
-            <CardHeader className="p-4 border-b border-border/40 bg-[#0d0d11]/25">
+            <CardHeader className="p-4 border-b border-border bg-secondary/40">
               <CardTitle className="text-sm font-bold flex items-center justify-between">
                 <span>Active Safety Rules</span>
-                <Badge variant="neutral" className="font-mono">
+                <Badge variant="secondary" className="font-mono border border-border">
                   {exclusions.length} total
                 </Badge>
               </CardTitle>
@@ -102,28 +102,28 @@ export const Exclusions: React.FC = () => {
                   return (
                     <div
                       key={path}
-                      className="p-3.5 flex items-center justify-between hover:bg-[#151518]/20 transition-colors group"
+                      className="p-3.5 flex items-center justify-between hover:bg-secondary/30 transition-colors group"
                     >
                       <div className="flex items-center gap-3">
                         {isLocked ? (
-                          <FolderLock className="w-4 h-4 text-emerald-500 flex-shrink-0" />
+                          <FolderLock className="w-4 h-4 text-muted flex-shrink-0" />
                         ) : (
-                          <div className="w-2 h-2 rounded-full bg-indigo-500/60" />
+                          <div className="w-1.5 h-1.5 rounded-full bg-white" />
                         )}
-                        <span className="font-mono text-xs text-foreground/90 select-text truncate max-w-[420px]">
+                        <span className="font-mono text-xs text-foreground select-text truncate max-w-[420px]">
                           {path}
                         </span>
                       </div>
                       
                       <div>
                         {isLocked ? (
-                          <Badge variant="success" className="h-5">Locked System</Badge>
+                          <Badge variant="secondary" className="h-5 border border-border">Locked System</Badge>
                         ) : (
                           <Button
                             variant="ghost"
                             size="icon"
                             onClick={() => removeExclusion(path)}
-                            className="opacity-0 group-hover:opacity-100 hover:text-red-400 hover:bg-red-500/10 w-7 h-7 transition-all"
+                            className="opacity-0 group-hover:opacity-100 text-muted hover:text-white hover:bg-secondary w-7 h-7 border border-transparent hover:border-border transition-all"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </Button>

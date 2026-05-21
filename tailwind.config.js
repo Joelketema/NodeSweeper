@@ -5,51 +5,51 @@ export default {
   theme: {
     extend: {
       colors: {
-        background: "#08080a",
-        foreground: "#f3f4f6",
+        background: "#0a0a0a",
+        foreground: "#ffffff",
         card: {
-          DEFAULT: "#111115",
-          foreground: "#f3f4f6",
-        },
-        popover: {
-          DEFAULT: "#111115",
-          foreground: "#f3f4f6",
-        },
-        primary: {
-          DEFAULT: "#4f46e5",
+          DEFAULT: "#121212",
           foreground: "#ffffff",
         },
+        popover: {
+          DEFAULT: "#121212",
+          foreground: "#ffffff",
+        },
+        primary: {
+          DEFAULT: "#ffffff",
+          foreground: "#000000",
+        },
         secondary: {
-          DEFAULT: "#1d1d24",
-          foreground: "#f3f4f6",
+          DEFAULT: "#161616",
+          foreground: "#ffffff",
         },
         muted: {
-          DEFAULT: "#18181b",
-          foreground: "#a1a1aa",
+          DEFAULT: "#161616",
+          foreground: "#888888",
         },
         accent: {
-          DEFAULT: "#27272a",
-          foreground: "#fafafa",
+          DEFAULT: "#2a2a2a",
+          foreground: "#ffffff",
         },
         destructive: {
           DEFAULT: "#ef4444",
           foreground: "#ffffff",
         },
-        border: "#1f1f29",
-        input: "#1d1d24",
-        ring: "#6366f1",
+        border: "#2a2a2a",
+        input: "#161616",
+        ring: "#ffffff",
       },
       fontFamily: {
         sans: ["Geist", "Inter", "system-ui", "sans-serif"],
         mono: ["GeistMono", "Fira Code", "JetBrains Mono", "monospace"],
       },
       boxShadow: {
-        glow: "0 0 15px rgba(99, 102, 241, 0.15)",
-        "glow-red": "0 0 15px rgba(239, 68, 68, 0.15)",
-        premium: "0 4px 30px rgba(0, 0, 0, 0.4)",
+        glow: "none",
+        "glow-red": "none",
+        premium: "none",
       },
       backgroundImage: {
-        "gradient-radial": "radial-gradient(var(--tw-gradient-stops))",
+        "gradient-radial": "none",
       },
     },
   },

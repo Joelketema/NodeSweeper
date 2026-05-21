@@ -10,7 +10,6 @@ import {
   Activity,
   ShieldAlert,
   Sliders,
-  Sparkles,
   HardDrive,
   Cpu,
   Info,
@@ -62,12 +61,12 @@ const App: React.FC = () => {
         <div className="flex flex-col flex-1 min-h-0">
           <div className="p-4 border-b border-border/50 flex items-center gap-3 flex-shrink-0">
             {/* Geometric Logo */}
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-indigo-600 via-indigo-500 to-purple-600 flex items-center justify-center shadow-glow animate-pulse-glow">
+            <div className="w-8 h-8 rounded border border-[#2a2a2a] bg-[#121212] flex items-center justify-center">
               <Cpu className="w-4 h-4 text-white" />
             </div>
             <div>
               <h2 className="text-sm font-extrabold text-white tracking-wide">NodeSweeper</h2>
-              <span className="text-3xs text-indigo-400 font-mono font-semibold uppercase tracking-widest leading-none">v0.1.0-alpha</span>
+              <span className="text-3xs text-muted-foreground font-mono font-semibold uppercase tracking-widest leading-none">v0.1.0-alpha</span>
             </div>
           </div>
 
@@ -77,14 +76,14 @@ const App: React.FC = () => {
               onClick={() => setActiveTab("dashboard")}
               className={`w-full flex items-center gap-3 px-3 py-2 text-xs font-semibold rounded-md transition-all select-none cursor-pointer ${
                 activeTab === "dashboard"
-                  ? "bg-indigo-500/10 text-indigo-400 border-l-2 border-indigo-500 font-bold"
-                  : "text-muted-foreground hover:bg-[#151518] hover:text-foreground border-l-2 border-transparent"
+                  ? "bg-[#121212] text-white border-l-2 border-white font-bold"
+                  : "text-muted-foreground hover:bg-[#121212] hover:text-white border-l-2 border-transparent"
               }`}
             >
               <Activity className="w-4 h-4" />
               Scan Dashboard
               {status === "scanning" && (
-                <span className="ml-auto w-2 h-2 rounded-full bg-indigo-500 animate-ping" />
+                <span className="ml-auto w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
               )}
             </button>
 
@@ -92,8 +91,8 @@ const App: React.FC = () => {
               onClick={() => setActiveTab("exclusions")}
               className={`w-full flex items-center gap-3 px-3 py-2 text-xs font-semibold rounded-md transition-all select-none cursor-pointer ${
                 activeTab === "exclusions"
-                  ? "bg-indigo-500/10 text-indigo-400 border-l-2 border-indigo-500 font-bold"
-                  : "text-muted-foreground hover:bg-[#151518] hover:text-foreground border-l-2 border-transparent"
+                  ? "bg-[#121212] text-white border-l-2 border-white font-bold"
+                  : "text-muted-foreground hover:bg-[#121212] hover:text-white border-l-2 border-transparent"
               }`}
             >
               <ShieldAlert className="w-4 h-4" />
@@ -104,8 +103,8 @@ const App: React.FC = () => {
               onClick={() => setActiveTab("settings")}
               className={`w-full flex items-center gap-3 px-3 py-2 text-xs font-semibold rounded-md transition-all select-none cursor-pointer ${
                 activeTab === "settings"
-                  ? "bg-indigo-500/10 text-indigo-400 border-l-2 border-indigo-500 font-bold"
-                  : "text-muted-foreground hover:bg-[#151518] hover:text-foreground border-l-2 border-transparent"
+                  ? "bg-[#121212] text-white border-l-2 border-white font-bold"
+                  : "text-muted-foreground hover:bg-[#121212] hover:text-white border-l-2 border-transparent"
               }`}
             >
               <Sliders className="w-4 h-4" />
@@ -116,12 +115,12 @@ const App: React.FC = () => {
           {/* Scan Locations Sub-panel */}
           <div className="px-3 py-2 mt-2 flex-1 flex flex-col min-h-0 border-t border-border/20">
             <div className="flex items-center justify-between mb-2 px-1">
-              <span className="text-3xs font-extrabold text-[#71717a] uppercase tracking-widest font-mono">
+              <span className="text-3xs font-extrabold text-[#888888] uppercase tracking-widest font-mono">
                 Scan Locations
               </span>
               <button
                 onClick={() => setIsAddingLocation(!isAddingLocation)}
-                className="text-muted-foreground hover:text-indigo-400 p-0.5 rounded transition-all focus:outline-none"
+                className="text-muted-foreground hover:text-white p-0.5 rounded transition-all focus:outline-none"
                 title="Add Scan Location"
               >
                 {isAddingLocation ? <X className="w-3 h-3" /> : <Plus className="w-3 h-3" />}
@@ -130,7 +129,7 @@ const App: React.FC = () => {
 
             {isAddingLocation && (
               <form onSubmit={handleAddLocationSubmit} className="mb-2 transition-all duration-300 ease-in-out px-1">
-                <div className="flex items-center gap-1 bg-[#131317] border border-indigo-500/30 rounded-md p-1">
+                <div className="flex items-center gap-1 bg-[#121212] border border-[#2a2a2a] rounded-md p-1">
                   <input
                     type="text"
                     placeholder="Path (e.g. C:\code)"
@@ -141,7 +140,7 @@ const App: React.FC = () => {
                   />
                   <button
                     type="submit"
-                    className="text-emerald-400 hover:text-emerald-300 p-0.5 focus:outline-none"
+                    className="text-white hover:text-gray-300 p-0.5 focus:outline-none"
                   >
                     <Check className="w-3 h-3" />
                   </button>
@@ -165,10 +164,10 @@ const App: React.FC = () => {
                   return (
                     <div
                       key={root}
-                      className="group flex items-center justify-between px-2 py-1.5 rounded-md hover:bg-[#131317] border border-transparent hover:border-border/30 transition-all duration-200"
+                      className="group flex items-center justify-between px-2 py-1.5 rounded-md hover:bg-[#121212] border border-transparent hover:border-[#2a2a2a] transition-all duration-200"
                     >
                       <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                        <Folder className="w-3 h-3 text-indigo-400/80 flex-shrink-0" />
+                        <Folder className="w-3 h-3 text-muted-foreground flex-shrink-0" />
                         <span 
                           className="text-muted-foreground group-hover:text-foreground transition-colors truncate select-text cursor-default"
                           title={root}
@@ -182,7 +181,7 @@ const App: React.FC = () => {
                         <button
                           onClick={() => startScan([root])}
                           disabled={status === "scanning" || status === "cleaning"}
-                          className="text-indigo-400 hover:text-indigo-300 hover:bg-indigo-500/10 p-0.5 rounded transition-all focus:outline-none disabled:opacity-30"
+                          className="text-muted-foreground hover:text-white hover:bg-[#161616] p-0.5 rounded transition-all focus:outline-none disabled:opacity-30"
                           title="Scan this location"
                         >
                           <Play className="w-2.5 h-2.5 fill-current" />
@@ -204,16 +203,16 @@ const App: React.FC = () => {
         </div>
 
         {/* Sidebar Footer Info */}
-        <div className="p-3 border-t border-border/40 bg-[#08080a]/50 text-2xs space-y-3">
+        <div className="p-3 border-t border-border/40 bg-black text-2xs space-y-3">
           {stats.spaceCleaned > 0 && (
-            <div className="flex flex-col gap-1 p-2 rounded-md bg-emerald-500/5 border border-emerald-500/10 text-emerald-400">
-              <div className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-3xs">
+            <div className="flex flex-col gap-1 p-2 rounded-md bg-[#121212] border border-[#2a2a2a] text-white">
+              <div className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-3xs text-muted-foreground">
                 <HardDrive className="w-3.5 h-3.5" /> Sweeper Active
               </div>
-              <p className="text-3xs text-muted-foreground leading-normal mt-0.5">
+              <p className="text-3xs text-[#888888] leading-normal mt-0.5">
                 Storage reclaimed in session:
               </p>
-              <span className="font-mono text-xs font-bold text-emerald-300">
+              <span className="font-mono text-xs font-bold text-white">
                 {formatBytes(stats.spaceCleaned)}
               </span>
             </div>
@@ -221,7 +220,7 @@ const App: React.FC = () => {
 
           <div className="flex items-center justify-between text-muted-foreground/60">
             <span className="flex items-center gap-1">
-              <Sparkles className="w-3 h-3 text-indigo-400" /> Powered by Tauri
+              <Cpu className="w-3 h-3 text-muted-foreground" /> Powered by Tauri
             </span>
             <a
               href="https://github.com"
@@ -248,10 +247,10 @@ const App: React.FC = () => {
       </aside>
 
       {/* Main Panel View Area */}
-      <main className="flex-1 bg-[#09090d] flex flex-col h-full overflow-hidden">
+      <main className="flex-1 bg-[#0a0a0a] flex flex-col h-full overflow-hidden">
         
         {/* Top Mini status info bar (VSCode-like top bar) */}
-        <header className="h-10 border-b border-border/80 flex items-center justify-between px-6 bg-[#0b0b0f] select-none">
+        <header className="h-10 border-b border-border/80 flex items-center justify-between px-6 bg-black select-none">
           <div className="flex items-center gap-2 text-2xs font-semibold text-muted-foreground">
             <span>Workspace</span>
             <span className="text-border">/</span>
@@ -261,8 +260,8 @@ const App: React.FC = () => {
           <div className="flex items-center gap-4 text-2xs">
             <span className="text-muted-foreground flex items-center gap-1">
               <span className={`w-1.5 h-1.5 rounded-full ${
-                status === "scanning" ? "bg-indigo-500 animate-pulse" :
-                status === "cleaning" ? "bg-red-500 animate-pulse" : "bg-emerald-500"
+                status === "scanning" ? "bg-white animate-pulse" :
+                status === "cleaning" ? "bg-white animate-pulse" : "bg-[#888888]"
               }`} />
               {status === "idle" && "Engine Ready"}
               {status === "scanning" && "Engine Analyzing"}
@@ -281,9 +280,9 @@ const App: React.FC = () => {
         </section>
         
         {/* Footer Info line */}
-        <footer className="h-6 border-t border-border/85 bg-[#09090c] px-4 flex items-center justify-between text-3xs text-muted-foreground/60 select-none font-mono">
+        <footer className="h-6 border-t border-border/85 bg-black px-4 flex items-center justify-between text-3xs text-muted-foreground/60 select-none font-mono">
           <div className="flex items-center gap-3">
-            <span className="flex items-center gap-1 text-indigo-400">
+            <span className="flex items-center gap-1 text-white">
               <Info className="w-2.5 h-2.5" /> Safe Mode
             </span>
             <span>|</span>

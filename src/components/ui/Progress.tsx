@@ -17,17 +17,14 @@ export const Progress: React.FC<ProgressProps> = ({
   return (
     <div
       className={cn(
-        "relative h-2 w-full overflow-hidden rounded-full bg-[#111115] border border-border/50",
+        "relative h-2 w-full overflow-hidden rounded bg-[#161616] border border-border",
         className
       )}
       {...props}
     >
       <div
         className={cn(
-          "h-full w-full flex-1 bg-gradient-to-r from-indigo-500 to-indigo-600 transition-all duration-300 ease-out shadow-glow",
-          {
-            "animate-pulse-glow": animated && boundedValue > 0 && boundedValue < 100,
-          }
+          "h-full w-full flex-1 bg-white transition-all duration-300 ease-out"
         )}
         style={{ transform: `translateX(-${100 - boundedValue}%)` }}
       />

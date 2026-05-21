@@ -17,24 +17,24 @@ export const ToastContainer: React.FC = () => {
     switch (type) {
       case "success":
         return {
-          bg: "bg-emerald-500/10 border-emerald-500/30 text-emerald-400",
-          icon: <CheckCircle className="w-4 h-4 text-emerald-400 flex-shrink-0" />,
+          bg: "border-border bg-[#0c0c0c] text-white",
+          icon: <CheckCircle className="w-4 h-4 text-white flex-shrink-0" />,
         };
       case "error":
         return {
-          bg: "bg-red-500/10 border-red-500/30 text-red-400",
-          icon: <XCircle className="w-4 h-4 text-red-400 flex-shrink-0" />,
+          bg: "border-red-950 bg-[#0c0c0c] text-red-400",
+          icon: <XCircle className="w-4 h-4 text-red-500 flex-shrink-0" />,
         };
       case "warning":
         return {
-          bg: "bg-amber-500/10 border-amber-500/30 text-amber-400",
-          icon: <AlertTriangle className="w-4 h-4 text-amber-400 flex-shrink-0" />,
+          bg: "border-border bg-[#0c0c0c] text-white",
+          icon: <AlertTriangle className="w-4 h-4 text-muted flex-shrink-0" />,
         };
       case "info":
       default:
         return {
-          bg: "bg-indigo-500/10 border-indigo-500/30 text-indigo-400",
-          icon: <Info className="w-4 h-4 text-indigo-400 flex-shrink-0" />,
+          bg: "border-border bg-[#0c0c0c] text-white",
+          icon: <Info className="w-4 h-4 text-white flex-shrink-0" />,
         };
     }
   };
@@ -47,12 +47,12 @@ export const ToastContainer: React.FC = () => {
         return (
           <div
             key={toast.id}
-            className={`pointer-events-auto flex items-start justify-between gap-3 p-3.5 rounded-lg border backdrop-blur-md shadow-2xl transition-all duration-300 transform translate-y-0 scale-100 bg-[#0d0d12]/90 ${bg} animate-in fade-in slide-in-from-bottom-5 duration-200`}
+            className={`pointer-events-auto flex items-start justify-between gap-3 p-3 rounded-md border shadow-lg bg-[#0c0c0c] ${bg} animate-in fade-in slide-in-from-bottom-5 duration-200`}
             role="alert"
           >
             <div className="flex items-start gap-2.5 min-w-0">
               <div className="mt-0.5">{icon}</div>
-              <p className="text-2xs font-medium leading-relaxed break-words font-sans text-white/95">
+              <p className="text-2xs font-medium leading-relaxed break-words font-sans text-white">
                 {toast.message}
               </p>
             </div>

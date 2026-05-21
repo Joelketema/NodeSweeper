@@ -4,8 +4,6 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import {
-  ToggleLeft,
-  ToggleRight,
   Trash2,
   FolderOpen,
   Plus,
@@ -57,7 +55,7 @@ export const Settings: React.FC = () => {
           <Card>
             <CardHeader className="p-4">
               <CardTitle className="text-sm font-bold flex items-center gap-2">
-                <Settings2 className="w-4 h-4 text-indigo-400" />
+                <Settings2 className="w-4 h-4 text-white" />
                 Sweeping Safety Controls
               </CardTitle>
               <CardDescription className="text-2xs">
@@ -66,67 +64,79 @@ export const Settings: React.FC = () => {
             </CardHeader>
             <CardContent className="p-4 pt-0 space-y-4">
               {/* Dry Run Toggle */}
-              <div className="flex items-start justify-between gap-4 p-2.5 rounded-lg border border-border/50 bg-[#0d0d11]/10">
+              <div className="flex items-start justify-between gap-4 p-2.5 rounded-md border border-border bg-secondary/10">
                 <div className="space-y-0.5 max-w-[80%]">
                   <div className="flex items-center gap-1.5">
-                    <span className="text-xs font-bold text-white">Simulation Mode (Dry Run)</span>
+                    <span className="text-xs font-semibold text-white">Simulation Mode (Dry Run)</span>
                     {settings.dryRun && (
-                      <Badge variant="purple" className="scale-[0.8] origin-left">Active</Badge>
+                      <Badge variant="secondary" className="scale-[0.8] origin-left border border-border text-white">Active</Badge>
                     )}
                   </div>
-                  <p className="text-2xs text-muted-foreground">
+                  <p className="text-2xs text-muted">
                     Perform a completely harmless mock cleanup. Files are not removed, but space stats and logs are simulated in real-time.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={handleToggleDryRun}
-                  className="text-muted-foreground hover:text-indigo-400 transition-colors focus:outline-none"
+                  className="flex items-center self-center transition-colors focus:outline-none"
                 >
-                  {settings.dryRun ? (
-                    <ToggleRight className="w-9 h-9 text-indigo-500" />
-                  ) : (
-                    <ToggleLeft className="w-9 h-9 text-[#2e2e38]" />
-                  )}
+                  <div className={`w-9 h-5 rounded-full p-0.5 transition-colors duration-200 border ${
+                    settings.dryRun
+                      ? "bg-white border-white"
+                      : "bg-transparent border-[#2a2a2a]"
+                  }`}>
+                    <div className={`w-3.5 h-3.5 rounded-full transition-transform duration-200 ${
+                      settings.dryRun
+                        ? "translate-x-4 bg-black"
+                        : "translate-x-0 bg-[#2a2a2a]"
+                    }`} />
+                  </div>
                 </button>
               </div>
 
               {/* Recycle Bin Toggle */}
-              <div className="flex items-start justify-between gap-4 p-2.5 rounded-lg border border-border/50 bg-[#0d0d11]/10">
+              <div className="flex items-start justify-between gap-4 p-2.5 rounded-md border border-border bg-secondary/10">
                 <div className="space-y-0.5 max-w-[80%]">
                   <div className="flex items-center gap-1.5">
-                    <span className="text-xs font-bold text-white">Move to Recycle Bin</span>
+                    <span className="text-xs font-semibold text-white">Move to Recycle Bin</span>
                     {settings.moveToRecycleBin && (
-                      <Badge variant="success" className="scale-[0.8] origin-left">Safe</Badge>
+                      <Badge variant="secondary" className="scale-[0.8] origin-left border border-border text-white">Safe</Badge>
                     )}
                   </div>
-                  <p className="text-2xs text-muted-foreground">
+                  <p className="text-2xs text-muted">
                     Instead of wiping files permanently from the drive, send them safely to the Recycle Bin. Allows easy recovery if needed.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={handleToggleRecycle}
-                  className="text-muted-foreground hover:text-indigo-400 transition-colors focus:outline-none"
+                  className="flex items-center self-center transition-colors focus:outline-none"
                 >
-                  {settings.moveToRecycleBin ? (
-                    <ToggleRight className="w-9 h-9 text-emerald-500" />
-                  ) : (
-                    <ToggleLeft className="w-9 h-9 text-[#2e2e38]" />
-                  )}
+                  <div className={`w-9 h-5 rounded-full p-0.5 transition-colors duration-200 border ${
+                    settings.moveToRecycleBin
+                      ? "bg-white border-white"
+                      : "bg-transparent border-[#2a2a2a]"
+                  }`}>
+                    <div className={`w-3.5 h-3.5 rounded-full transition-transform duration-200 ${
+                      settings.moveToRecycleBin
+                        ? "translate-x-4 bg-black"
+                        : "translate-x-0 bg-[#2a2a2a]"
+                    }`} />
+                  </div>
                 </button>
               </div>
             </CardContent>
           </Card>
 
-          <Card className="border-[#222227] bg-[#111115]/50">
+          <Card className="border-border bg-card">
             <CardHeader className="p-4 pb-2">
-              <CardTitle className="text-xs font-bold text-[#a1a1aa] flex items-center gap-1.5">
-                <FileQuestion className="w-3.5 h-3.5 text-indigo-400" />
+              <CardTitle className="text-xs font-semibold text-white flex items-center gap-1.5">
+                <FileQuestion className="w-3.5 h-3.5 text-muted" />
                 Why NodeSweeper?
               </CardTitle>
             </CardHeader>
-            <CardContent className="p-4 pt-0 text-2xs leading-relaxed text-muted-foreground space-y-2">
+            <CardContent className="p-4 pt-0 text-2xs leading-relaxed text-muted space-y-2">
               <p>
                 Node packages can contain tens of thousands of miniature nested files. Normal Windows deletion is notoriously sluggish.
               </p>
@@ -142,7 +152,7 @@ export const Settings: React.FC = () => {
           <Card className="flex flex-col">
             <CardHeader className="p-4">
               <CardTitle className="text-sm font-bold flex items-center gap-2">
-                <Compass className="w-4 h-4 text-indigo-400" />
+                <Compass className="w-4 h-4 text-white" />
                 Target Scan Directory Roots
               </CardTitle>
               <CardDescription className="text-2xs">
@@ -156,18 +166,18 @@ export const Settings: React.FC = () => {
                   placeholder="e.g. C:\Users\Developer\workspace"
                   value={newRoot}
                   onChange={(e) => setNewRoot(e.target.value)}
-                  className="flex-1 bg-[#151518] text-xs text-foreground placeholder-muted-foreground border border-border/80 rounded-md py-2 px-3 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500/50 font-mono"
+                  className="flex-1 bg-secondary text-xs text-foreground placeholder-muted border border-border rounded-md py-2 px-3 focus:outline-none focus:border-white/40 focus:ring-0 font-mono"
                 />
                 <Button type="submit" variant="outline" size="sm" className="h-9 px-3 gap-1">
                   <Plus className="w-3.5 h-3.5" /> Add
                 </Button>
               </form>
 
-              <div className="border border-border/50 rounded-md overflow-hidden bg-[#0d0d11]/15 divide-y divide-border/30 max-h-[220px] overflow-y-auto">
+              <div className="border border-border rounded-md overflow-hidden bg-secondary/10 divide-y divide-border max-h-[220px] overflow-y-auto">
                 {settings.searchRoots.map((root) => (
-                  <div key={root} className="p-3 flex items-center justify-between hover:bg-[#151518]/20 transition-colors group">
+                  <div key={root} className="p-3 flex items-center justify-between hover:bg-secondary/40 transition-colors group">
                     <div className="flex items-center gap-2">
-                      <FolderOpen className="w-4 h-4 text-indigo-400/80 flex-shrink-0" />
+                      <FolderOpen className="w-4 h-4 text-muted flex-shrink-0" />
                       <span className="font-mono text-2xs text-white select-text truncate max-w-[280px]">
                         {root}
                       </span>
@@ -177,7 +187,7 @@ export const Settings: React.FC = () => {
                       variant="ghost"
                       size="icon"
                       onClick={() => handleRemoveRoot(root)}
-                      className="opacity-0 group-hover:opacity-100 hover:text-red-400 hover:bg-red-500/10 w-7 h-7 transition-all"
+                      className="opacity-0 group-hover:opacity-100 text-muted hover:text-white hover:bg-secondary border border-transparent hover:border-border w-7 h-7 transition-all"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </Button>
