@@ -1,4 +1,8 @@
 import { create } from "zustand";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+
+const isTauri = () => typeof window !== "undefined" && (window as any).__TAURI_INTERNALS__ !== undefined;
 
 export interface ScannedItem {
   id: string;
@@ -45,9 +49,19 @@ interface ScannerState {
   removeExclusion: (path: string) => void;
   updateSettings: (settings: Partial<ScanSettings>) => void;
   clearLogs: () => void;
+
+  // Tauri Event Bridge updates
+  addScannedItem: (item: ScannedItem) => void;
+  updateScanProgress: (
+    totalFoldersScanned: number,
+    spaceReclaimable: number,
+    elapsedTimeMs: number,
+    currentScanningPath: string
+  ) => void;
+  finishScan: (status: string) => void;
 }
 
-// Mock project list for high-fidelity scanning simulation
+// Mock project list for high-fidelity scanning simulation when not in Tauri environment
 const MOCK_PROJECTS = [
   { path: "C:\\Users\\Developer\\projects\\react-dashboard\\node_modules", size: 471859200, lastModified: "2 days ago", name: "react-dashboard" },
   { path: "C:\\Dell Files\\misc\\NodeSweeper\\node_modules", size: 335544320, lastModified: "Just now", name: "NodeSweeper" },
@@ -97,8 +111,116 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
 
   clearLogs: () => set({ logs: [] }),
 
+  // Tauri Event Bridge implementation
+  addScannedItem: (item: ScannedItem) => {
+    set((state) => {
+      if (state.items.some((i) => i.path === item.path)) return state;
+      const nextItems = [...state.items, item];
+      const nextReclaimable = nextItems
+        .filter((i) => i.checked && !i.deleted)
+        .reduce((acc, curr) => acc + curr.size, 0);
+
+      return {
+        items: nextItems,
+        stats: {
+          ...state.stats,
+          spaceReclaimable: nextReclaimable,
+        },
+        logs: [
+          ...state.logs,
+          `[FOUND] node_modules detected in: ${item.path} (${(item.size / (1024 * 1024)).toFixed(1)} MB)`
+        ],
+      };
+    });
+  },
+
+  updateScanProgress: (
+    totalFoldersScanned: number,
+    spaceReclaimable: number,
+    elapsedTimeMs: number,
+    currentScanningPath: string
+  ) => {
+    set((state) => {
+      const nextLogs = [...state.logs];
+      if (currentScanningPath && currentScanningPath !== "Scan complete.") {
+        nextLogs.push(`[SCANNING] Directory: ${currentScanningPath}`);
+      }
+      
+      // Prevent logs from overflowing memory
+      if (nextLogs.length > 300) {
+        nextLogs.shift();
+      }
+
+      return {
+        stats: {
+          ...state.stats,
+          totalFoldersScanned,
+          spaceReclaimable,
+          elapsedTime: elapsedTimeMs,
+        },
+        logs: nextLogs,
+      };
+    });
+  },
+
+  finishScan: (status: string) => {
+    set((state) => {
+      const finalReclaimable = state.items
+        .filter((i) => i.checked && !i.deleted)
+        .reduce((acc, curr) => acc + curr.size, 0);
+
+      let summary = "";
+      if (status === "completed") {
+        summary = `[SUCCESS] Filesystem indexing completed. Scanned ${state.stats.totalFoldersScanned} folders. Found ${state.items.length} node_modules directories.`;
+      } else if (status === "cancelled") {
+        summary = `[SYSTEM] Filesystem indexing aborted by developer request.`;
+      }
+
+      return {
+        status: status === "completed" ? "completed" : "idle",
+        stats: {
+          ...state.stats,
+          spaceReclaimable: finalReclaimable,
+        },
+        logs: [...state.logs, summary],
+      };
+    });
+  },
+
   startScan: () => {
-    // Clear any existing intervals
+    // 1. Hook up to native Tauri backend if running inside Tauri
+    if (isTauri()) {
+      const { settings, exclusions } = get();
+      
+      set({
+        status: "scanning",
+        items: [],
+        stats: {
+          totalFoldersScanned: 0,
+          spaceReclaimable: 0,
+          spaceCleaned: get().stats.spaceCleaned, // Maintain session-cleaned log
+          elapsedTime: 0,
+        },
+        logs: [
+          "[SYSTEM] Initializing high-performance filesystem scan...",
+          `[SYSTEM] Targets: ${settings.searchRoots.join(", ")}`,
+          `[SYSTEM] Exclusions: ${exclusions.join(", ")}`
+        ],
+      });
+
+      invoke("start_scan", {
+        searchRoots: settings.searchRoots,
+        exclusions: exclusions,
+      }).catch((err) => {
+        set((state) => ({
+          status: "idle",
+          logs: [...state.logs, `[ERROR] Failed to execute scan: ${err}`],
+        }));
+      });
+      return;
+    }
+
+    // 2. Fallback Mock scan for standard web browser environments
     if (scanInterval) clearInterval(scanInterval);
     if (timerInterval) clearInterval(timerInterval);
 
@@ -110,7 +232,7 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
       stats: {
         totalFoldersScanned: 0,
         spaceReclaimable: 0,
-        spaceCleaned: get().stats.spaceCleaned, // Keep history in active session
+        spaceCleaned: get().stats.spaceCleaned,
         elapsedTime: 0,
       },
       logs: ["[SYSTEM] Initializing filesystems index...", "[SYSTEM] Scanning ranges defined in workspace..."],
@@ -119,7 +241,6 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
     let mockIndex = 0;
     const startTime = Date.now();
 
-    // Start timer interval
     timerInterval = setInterval(() => {
       set((state) => ({
         stats: {
@@ -129,11 +250,8 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
       }));
     }, 87);
 
-    // Simulated directory traversal & search ticks
     scanInterval = setInterval(() => {
-      // Randomly print scanning directory logs or add matched folders
       if (Math.random() > 0.4 && mockIndex < MOCK_PROJECTS.length) {
-        // Match found!
         const match = MOCK_PROJECTS[mockIndex];
         const isExcluded = exclusions.some((excluded) => match.path.startsWith(excluded));
         
@@ -174,7 +292,6 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
         }
         mockIndex++;
       } else {
-        // Just general traverse log
         const randomDir = MOCK_LOG_DIRECTORIES[Math.floor(Math.random() * MOCK_LOG_DIRECTORIES.length)];
         const subFolder = `sub-module-${Math.floor(Math.random() * 100)}`;
         set((state) => ({
@@ -186,7 +303,6 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
         }));
       }
 
-      // Finish condition
       if (mockIndex >= MOCK_PROJECTS.length && Math.random() > 0.8) {
         clearInterval(scanInterval);
         clearInterval(timerInterval);
@@ -214,6 +330,13 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
   },
 
   pauseScan: () => {
+    if (isTauri()) {
+      invoke("cancel_scan").catch((err) => {
+        console.error("Failed to cancel scan:", err);
+      });
+      return;
+    }
+
     if (scanInterval) clearInterval(scanInterval);
     if (timerInterval) clearInterval(timerInterval);
     set({
@@ -223,6 +346,13 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
   },
 
   stopScan: () => {
+    if (isTauri()) {
+      invoke("cancel_scan").catch((err) => {
+        console.error("Failed to cancel scan:", err);
+      });
+      return;
+    }
+
     if (scanInterval) clearInterval(scanInterval);
     if (timerInterval) clearInterval(timerInterval);
     set({
@@ -232,6 +362,24 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
   },
 
   resetScan: () => {
+    if (isTauri()) {
+      invoke("cancel_scan").catch((err) => {
+        console.error("Failed to cancel scan:", err);
+      });
+      set({
+        status: "idle",
+        items: [],
+        stats: {
+          totalFoldersScanned: 0,
+          spaceReclaimable: 0,
+          spaceCleaned: 0,
+          elapsedTime: 0,
+        },
+        logs: ["[SYSTEM] Scanner state hard reset complete."],
+      });
+      return;
+    }
+
     if (scanInterval) clearInterval(scanInterval);
     if (timerInterval) clearInterval(timerInterval);
     set({
@@ -375,3 +523,34 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
     }));
   },
 }));
+
+// Set up Global Tauri Event Listeners
+export const setupScannerListeners = async () => {
+  if (!isTauri()) return;
+
+  try {
+    // Listen for 'scan_match' event
+    await listen<ScannedItem>("scan_match", (event) => {
+      useScannerStore.getState().addScannedItem(event.payload);
+    });
+
+    // Listen for 'scan_progress' event
+    await listen<any>("scan_progress", (event) => {
+      const { totalFoldersScanned, spaceReclaimable, elapsedTimeMs, currentScanningPath } = event.payload;
+      useScannerStore.getState().updateScanProgress(
+        totalFoldersScanned,
+        spaceReclaimable,
+        elapsedTimeMs,
+        currentScanningPath
+      );
+    });
+
+    // Listen for 'scan_finished' event
+    await listen<any>("scan_finished", (event) => {
+      const { status } = event.payload;
+      useScannerStore.getState().finishScan(status);
+    });
+  } catch (err) {
+    console.error("Failed to establish Tauri scanning event listeners:", err);
+  }
+};

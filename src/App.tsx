@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { useScannerStore } from "@/store/useScannerStore";
+import React, { useState, useEffect } from "react";
+import { useScannerStore, setupScannerListeners } from "@/store/useScannerStore";
 import { Dashboard } from "@/features/dashboard/Dashboard";
 import { Exclusions } from "@/features/exclusions/Exclusions";
 import { Settings } from "@/features/settings/Settings";
@@ -19,6 +19,10 @@ type Tab = "dashboard" | "exclusions" | "settings";
 const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<Tab>("dashboard");
   const { status, stats } = useScannerStore();
+
+  useEffect(() => {
+    setupScannerListeners();
+  }, []);
 
   return (
     <div className="flex h-screen w-screen bg-background text-foreground overflow-hidden font-sans border border-[#1f1f29] rounded-lg">
