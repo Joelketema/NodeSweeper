@@ -78,6 +78,7 @@ struct DeleteProgressPayload {
     totalCount: u64,
     success: bool,
     errorMessage: Option<String>,
+    progressPercent: Option<u32>,
 }
 
 #[allow(non_snake_case)]
@@ -578,6 +579,257 @@ fn cancel_scan(app: AppHandle, state: State<'_, ScanState>) -> Result<(), String
     Ok(())
 }
 
+fn delete_folder_granular(
+    app: &AppHandle,
+    path_str: &str,
+    is_cancelled: &Arc<AtomicBool>,
+    deleted_files_counter: &Arc<AtomicU64>,
+    total_files: u64,
+    current_folder_index: u64,
+    total_folders: u64,
+    last_emit_time: &Arc<std::sync::Mutex<std::time::Instant>>,
+) -> Result<(), String> {
+    let root_path = Path::new(path_str);
+    if !root_path.exists() {
+        return Err(format!("Directory does not exist: {}", path_str));
+    }
+
+    // 1. Gather all entries inside root_path
+    let mut entries = Vec::new();
+    for entry in WalkDir::new(root_path).min_depth(1).into_iter().filter_map(Result::ok) {
+        if is_cancelled.load(Ordering::Relaxed) {
+            return Err("Cancelled".to_string());
+        }
+        entries.push(entry.path().to_path_buf());
+    }
+
+    // 2. Sort by length in descending order to delete deepest files/folders first
+    entries.sort_by(|a, b| b.as_os_str().len().cmp(&a.as_os_str().len()));
+
+    // 3. Delete files/folders one-by-one
+    for entry_path in entries {
+        if is_cancelled.load(Ordering::Relaxed) {
+            return Err("Cancelled".to_string());
+        }
+
+        let is_dir = entry_path.is_dir();
+        let delete_res = if is_dir {
+            std::fs::remove_dir(&entry_path)
+        } else {
+            std::fs::remove_file(&entry_path)
+        };
+
+        if let Err(e) = delete_res {
+            if entry_path.exists() {
+                return Err(format!("Failed to delete file/folder {:?}: {}", entry_path, e));
+            }
+        }
+
+        let current_deleted = deleted_files_counter.fetch_add(1, Ordering::SeqCst) + 1;
+
+        // Check if we should emit (throttle to 50ms)
+        let mut last_emit = last_emit_time.lock().unwrap();
+        if last_emit.elapsed() >= std::time::Duration::from_millis(50) {
+            *last_emit = std::time::Instant::now();
+            let percent = if total_files > 0 {
+                ((current_deleted as f64 / total_files as f64) * 100.0).round() as u32
+            } else {
+                0
+            };
+
+            let _ = app.emit("delete_progress", DeleteProgressPayload {
+                currentPath: entry_path.to_string_lossy().to_string(),
+                deletedCount: current_folder_index,
+                totalCount: total_folders,
+                success: true,
+                errorMessage: None,
+                progressPercent: Some(percent.min(99)),
+            });
+        }
+    }
+
+    // 4. Finally, remove the root folder itself
+    if root_path.exists() {
+        std::fs::remove_dir(root_path).map_err(|e| format!("Failed to delete root folder: {}", e))?;
+    }
+
+    let current_deleted = deleted_files_counter.fetch_add(1, Ordering::SeqCst) + 1;
+    let percent = if total_files > 0 {
+        ((current_deleted as f64 / total_files as f64) * 100.0).round() as u32
+    } else {
+        100
+    };
+
+    // Emit final progress for this folder
+    let _ = app.emit("delete_progress", DeleteProgressPayload {
+        currentPath: path_str.to_string(),
+        deletedCount: current_folder_index + 1,
+        totalCount: total_folders,
+        success: true,
+        errorMessage: None,
+        progressPercent: Some(percent.min(100)),
+    });
+
+    Ok(())
+}
+
+fn delete_folder_trash(
+    app: &AppHandle,
+    path_str: &str,
+    is_cancelled: &Arc<AtomicBool>,
+    current_folder_index: u64,
+    total_folders: u64,
+    folder_total_files: u64,
+    global_deleted_files: &Arc<AtomicU64>,
+    global_total_files: u64,
+) -> Result<(), String> {
+    let root_path = Path::new(path_str);
+    if !root_path.exists() {
+        return Err(format!("Directory does not exist: {}", path_str));
+    }
+
+    // Spawn a progress ticker in a background thread that increments smoothly
+    let app_clone = app.clone();
+    let is_cancelled_clone = is_cancelled.clone();
+    let global_deleted_files_clone = global_deleted_files.clone();
+    let path_str_clone = path_str.to_string();
+
+    let ticker_done = Arc::new(AtomicBool::new(false));
+    let ticker_done_clone = ticker_done.clone();
+
+    let ticker_thread = std::thread::spawn(move || {
+        let step_duration = std::time::Duration::from_millis(50);
+        let folder_target_files = folder_total_files;
+        let mut simulated_added = 0;
+
+        while !ticker_done_clone.load(Ordering::Relaxed) && !is_cancelled_clone.load(Ordering::Relaxed) {
+            std::thread::sleep(step_duration);
+
+            // Increment up to 90% of the folder's files
+            if simulated_added < (folder_target_files * 90 / 100) {
+                let increment = (folder_target_files / 20).max(1);
+                simulated_added = (simulated_added + increment).min(folder_target_files * 90 / 100);
+                
+                let current_deleted = global_deleted_files_clone.load(Ordering::SeqCst) + simulated_added;
+                let percent = if global_total_files > 0 {
+                    ((current_deleted as f64 / global_total_files as f64) * 100.0).round() as u32
+                } else {
+                    0
+                };
+
+                let _ = app_clone.emit("delete_progress", DeleteProgressPayload {
+                    currentPath: path_str_clone.clone(),
+                    deletedCount: current_folder_index,
+                    totalCount: total_folders,
+                    success: true,
+                    errorMessage: None,
+                    progressPercent: Some(percent.min(99)),
+                });
+            }
+        }
+    });
+
+    // Run the actual trash operation
+    let trash_result = trash::delete(root_path).map_err(|e| e.to_string());
+
+    // Stop ticker thread
+    ticker_done.store(true, Ordering::SeqCst);
+    let _ = ticker_thread.join();
+
+    if is_cancelled.load(Ordering::Relaxed) {
+        return Err("Cancelled".to_string());
+    }
+
+    if let Err(err) = trash_result {
+        return Err(err);
+    }
+
+    // Add this folder's actual total files count to global
+    global_deleted_files.fetch_add(folder_total_files, Ordering::SeqCst);
+    
+    let current_deleted = global_deleted_files.load(Ordering::SeqCst);
+    let percent = if global_total_files > 0 {
+        ((current_deleted as f64 / global_total_files as f64) * 100.0).round() as u32
+    } else {
+        100
+    };
+
+    // Emit final progress for this folder
+    let _ = app.emit("delete_progress", DeleteProgressPayload {
+        currentPath: path_str.to_string(),
+        deletedCount: current_folder_index + 1,
+        totalCount: total_folders,
+        success: true,
+        errorMessage: None,
+        progressPercent: Some(percent.min(100)),
+    });
+
+    Ok(())
+}
+
+fn delete_folder_dry_run(
+    app: &AppHandle,
+    path_str: &str,
+    is_cancelled: &Arc<AtomicBool>,
+    current_folder_index: u64,
+    total_folders: u64,
+    folder_total_files: u64,
+    global_deleted_files: &Arc<AtomicU64>,
+    global_total_files: u64,
+) -> Result<(), String> {
+    let step_duration = std::time::Duration::from_millis(15);
+    let steps = 40; // 40 steps * 15ms = 600ms per folder simulation
+    let files_per_step = (folder_total_files as f64 / steps as f64).ceil() as u64;
+
+    for step in 1..=steps {
+        if is_cancelled.load(Ordering::Relaxed) {
+            return Err("Cancelled".to_string());
+        }
+
+        std::thread::sleep(step_duration);
+
+        let simulated_added = (files_per_step * step).min(folder_total_files);
+        let current_deleted = global_deleted_files.load(Ordering::SeqCst) + simulated_added;
+        
+        let percent = if global_total_files > 0 {
+            ((current_deleted as f64 / global_total_files as f64) * 100.0).round() as u32
+        } else {
+            0
+        };
+
+        let _ = app.emit("delete_progress", DeleteProgressPayload {
+            currentPath: format!("{} (Simulated sweeping...)", path_str),
+            deletedCount: current_folder_index,
+            totalCount: total_folders,
+            success: true,
+            errorMessage: None,
+            progressPercent: Some(percent.min(99)),
+        });
+    }
+
+    // Add this folder's full files count to global
+    global_deleted_files.fetch_add(folder_total_files, Ordering::SeqCst);
+
+    let current_deleted = global_deleted_files.load(Ordering::SeqCst);
+    let percent = if global_total_files > 0 {
+        ((current_deleted as f64 / global_total_files as f64) * 100.0).round() as u32
+    } else {
+        100
+    };
+
+    // Emit final progress for this folder
+    let _ = app.emit("delete_progress", DeleteProgressPayload {
+        currentPath: path_str.to_string(),
+        deletedCount: current_folder_index + 1,
+        totalCount: total_folders,
+        success: true,
+        errorMessage: None,
+        progressPercent: Some(percent.min(100)),
+    });
+
+    Ok(())
+}
+
 #[tauri::command]
 fn start_deletion(
     app: AppHandle,
@@ -597,54 +849,101 @@ fn start_deletion(
     let is_running = state.is_delete_running.clone();
 
     tauri::async_runtime::spawn_blocking(move || {
-        let total_count = paths.len() as u64;
+        let total_folders = paths.len() as u64;
         let mut deleted_count = 0;
         let mut failed_paths = Vec::new();
 
-        for path_str in paths {
+        // 1. Walk all folders to get total files across all paths
+        let mut folder_file_counts = Vec::new();
+        let mut total_files = 0;
+
+        for path_str in &paths {
+            let p = Path::new(path_str);
+            let count = if p.exists() {
+                // If it is a directory, count files + directories inside it
+                // We add 1 for the root folder itself
+                (WalkDir::new(p).min_depth(1).into_iter().filter_map(Result::ok).count() as u64) + 1
+            } else {
+                1
+            };
+            folder_file_counts.push(count);
+            total_files += count;
+        }
+
+        let global_deleted_files = Arc::new(AtomicU64::new(0));
+        let last_emit_time = Arc::new(std::sync::Mutex::new(std::time::Instant::now()));
+
+        for (idx, path_str) in paths.into_iter().enumerate() {
             if is_cancelled.load(Ordering::Relaxed) {
                 let _ = app.emit("delete_finished", DeleteFinishedPayload {
                     status: "cancelled".to_string(),
                     failedPaths: failed_paths.clone(),
-                    errorMessage: Some("Deletion aborted by developer request.".to_string()),
+                    errorMessage: Some("Deletion aborted by user override.".to_string()),
                 });
                 is_running.store(false, Ordering::SeqCst);
                 return;
             }
 
-            let path = Path::new(&path_str);
-            
+            let folder_files = folder_file_counts[idx];
+
             let result = if dry_run {
-                // Simulate slow deletion in dry run mode
-                std::thread::sleep(std::time::Duration::from_millis(200));
-                Ok(())
-            } else if !path.exists() {
-                Err(format!("Directory does not exist: {}", path_str))
+                delete_folder_dry_run(
+                    &app,
+                    &path_str,
+                    &is_cancelled,
+                    idx as u64,
+                    total_folders,
+                    folder_files,
+                    &global_deleted_files,
+                    total_files,
+                )
             } else if move_to_recycle_bin {
-                trash::delete(path).map_err(|e| e.to_string())
+                delete_folder_trash(
+                    &app,
+                    &path_str,
+                    &is_cancelled,
+                    idx as u64,
+                    total_folders,
+                    folder_files,
+                    &global_deleted_files,
+                    total_files,
+                )
             } else {
-                std::fs::remove_dir_all(path).map_err(|e| e.to_string())
+                delete_folder_granular(
+                    &app,
+                    &path_str,
+                    &is_cancelled,
+                    &global_deleted_files,
+                    total_files,
+                    idx as u64,
+                    total_folders,
+                    &last_emit_time,
+                )
             };
 
             match result {
                 Ok(_) => {
                     deleted_count += 1;
-                    let _ = app.emit("delete_progress", DeleteProgressPayload {
-                        currentPath: path_str,
-                        deletedCount: deleted_count,
-                        totalCount: total_count,
-                        success: true,
-                        errorMessage: None,
-                    });
                 }
                 Err(err) => {
                     failed_paths.push(path_str.clone());
+                    
+                    // Add this folder's files count to progress so progress doesn't stall/break
+                    global_deleted_files.fetch_add(folder_files, Ordering::SeqCst);
+                    let current_deleted = global_deleted_files.load(Ordering::SeqCst);
+                    let percent = if total_files > 0 {
+                        ((current_deleted as f64 / total_files as f64) * 100.0).round() as u32
+                    } else {
+                        100
+                    };
+
                     let _ = app.emit("delete_progress", DeleteProgressPayload {
                         currentPath: path_str,
-                        deletedCount: deleted_count,
-                        totalCount: total_count,
+                        deletedCount: idx as u64,
+                        totalCount: total_folders,
                         success: false,
                         errorMessage: Some(err),
+                        progressPercent: Some(percent.min(100)),
                     });
                 }
             }

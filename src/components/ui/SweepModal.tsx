@@ -40,7 +40,9 @@ export const SweepModal: React.FC = () => {
   // Deletion count aggregates
   const deletedCount = deleteProgress?.deletedCount ?? 0;
   const totalCount = deleteProgress?.totalCount ?? 0;
-  const progressPercent = totalCount > 0 ? Math.round((deletedCount / totalCount) * 100) : 0;
+  const progressPercent = deleteProgress?.progressPercent !== undefined
+    ? deleteProgress.progressPercent
+    : (totalCount > 0 ? Math.round((deletedCount / totalCount) * 100) : 0);
   
   // Calculate size freed in the current session (from checked but deleted items)
   const sessionFreed = items

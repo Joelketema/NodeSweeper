@@ -47,7 +47,7 @@ interface ScannerState {
   
   // Deletion and Toasts state
   deleteStatus: DeleteStatus;
-  deleteProgress: { currentPath: string; deletedCount: number; totalCount: number } | null;
+  deleteProgress: { currentPath: string; deletedCount: number; totalCount: number; progressPercent?: number } | null;
   failedPaths: string[];
   toasts: ToastMessage[];
 
@@ -117,7 +117,8 @@ interface ScannerState {
     deletedCount: number,
     totalCount: number,
     success: boolean,
-    errorMessage?: string
+    errorMessage?: string,
+    progressPercent?: number
   ) => void;
   finishDeletion: (status: string, failedPaths: string[], errorMessage?: string) => void;
 }
@@ -246,7 +247,7 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
     get().addToast("Operation cancelled. Sweeping requires a compiled Tauri desktop build.", "warning");
   },
 
-  updateDeleteProgress: (currentPath, deletedCount, totalCount, success, errorMessage) => {
+  updateDeleteProgress: (currentPath, deletedCount, totalCount, success, errorMessage, progressPercent) => {
     set((state) => {
       const nextLogs = [...state.logs];
 
@@ -257,7 +258,7 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
         
         return {
           failedPaths: [...state.failedPaths, currentPath],
-          deleteProgress: { currentPath, deletedCount, totalCount },
+          deleteProgress: { currentPath, deletedCount, totalCount, progressPercent },
           logs: nextLogs,
         };
       }
@@ -292,7 +293,7 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
           spaceCleaned: computedCleaned,
           spaceReclaimable: computedReclaimable,
         },
-        deleteProgress: { currentPath, deletedCount, totalCount },
+        deleteProgress: { currentPath, deletedCount, totalCount, progressPercent },
         logs: nextLogs,
       };
     });
@@ -839,13 +840,14 @@ export const setupScannerListeners = async () => {
 
     // Listen for Deletion Event Bridges
     await listen<any>("delete_progress", (event) => {
-      const { currentPath, deletedCount, totalCount, success, errorMessage } = event.payload;
+      const { currentPath, deletedCount, totalCount, success, errorMessage, progressPercent } = event.payload;
       useScannerStore.getState().updateDeleteProgress(
         currentPath,
         deletedCount,
         totalCount,
         success,
-        errorMessage
+        errorMessage,
+        progressPercent
       );
     });
 
