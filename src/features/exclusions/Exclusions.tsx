@@ -57,7 +57,7 @@ export const Exclusions: React.FC = () => {
                     placeholder="e.g. C:\Developer\archive"
                     value={newPath}
                     onChange={(e) => setNewPath(e.target.value)}
-                    className="w-full bg-secondary text-xs text-foreground placeholder-muted border border-border rounded-md py-2 px-3 focus:outline-none focus:border-white/40 focus:ring-0 font-mono"
+                    className="w-full bg-secondary text-xs text-foreground placeholder-muted-foreground border border-border rounded-md py-2 px-3 focus:outline-none focus:border-white/40 focus:ring-0 font-mono"
                   />
                 </div>
                 <Button type="submit" variant="primary" className="w-full h-9 text-xs">
@@ -68,9 +68,9 @@ export const Exclusions: React.FC = () => {
           </Card>
 
           <Card className="border-border bg-card">
-            <CardContent className="p-4 space-y-2 text-2xs leading-relaxed text-muted">
+            <CardContent className="p-4 space-y-2 text-2xs leading-relaxed text-muted-foreground">
               <div className="flex items-center gap-1.5 font-semibold uppercase tracking-wider text-white">
-                <ShieldCheck className="w-4 h-4 text-muted" /> System Guardrails Active
+                <ShieldCheck className="w-4 h-4 text-muted-foreground" /> System Guardrails Active
               </div>
               <p>
                 Core operating system files and common program structures are automatically locked by NodeSweeper's internal protection engine to prevent unintended application failures.
@@ -106,7 +106,7 @@ export const Exclusions: React.FC = () => {
                     >
                       <div className="flex items-center gap-3">
                         {isLocked ? (
-                          <FolderLock className="w-4 h-4 text-muted flex-shrink-0" />
+                          <FolderLock className="w-4 h-4 text-muted-foreground flex-shrink-0" />
                         ) : (
                           <div className="w-1.5 h-1.5 rounded-full bg-white" />
                         )}
@@ -123,7 +123,7 @@ export const Exclusions: React.FC = () => {
                             variant="ghost"
                             size="icon"
                             onClick={() => removeExclusion(path)}
-                            className="opacity-0 group-hover:opacity-100 text-muted hover:text-white hover:bg-secondary w-7 h-7 border border-transparent hover:border-border transition-all"
+                            className="opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-white hover:bg-secondary w-7 h-7 border border-transparent hover:border-border transition-all"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </Button>

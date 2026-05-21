@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { useScannerStore } from "@/store/useScannerStore";
+import { useAppStore } from "@/store/useAppStore";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
@@ -20,7 +22,9 @@ import {
   FileCode,
   ShieldCheck,
   ChevronDown,
-  ChevronUp
+  ChevronUp,
+  FolderOpen,
+  Plus
 } from "lucide-react";
 
 export const Dashboard: React.FC = () => {
@@ -36,12 +40,68 @@ export const Dashboard: React.FC = () => {
     toggleItem,
     toggleAllItems,
     deleteSelected,
-    clearLogs
+    clearLogs,
+    openInExplorer,
+    addSearchRoot
   } = useScannerStore();
+
+  const { defaultSort } = useAppStore();
+  const [sortBy, setSortBy] = useState<"size-desc" | "size-asc" | "date" | "name">(defaultSort);
+  const [sizeThreshold, setSizeThreshold] = useState<number | null>(null);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [showConsole, setShowConsole] = useState(true);
   const terminalEndRef = useRef<HTMLDivElement>(null);
+  const parentRef = useRef<HTMLDivElement>(null);
+
+  const sortedAndFilteredItems = React.useMemo(() => {
+    const activeItems = items.filter(item => !item.deleted);
+    const filtered = activeItems.filter((item) => {
+      const matchesSearch =
+        item.projectName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        item.path.toLowerCase().includes(searchQuery.toLowerCase());
+      
+      if (!matchesSearch) return false;
+
+      if (sizeThreshold !== null) {
+        if (item.size === null || item.size < sizeThreshold) {
+          return false;
+        }
+      }
+
+      return true;
+    });
+
+    return [...filtered].sort((a, b) => {
+      if (sortBy === "size-desc") {
+        return (b.size ?? 0) - (a.size ?? 0);
+      }
+      if (sortBy === "size-asc") {
+        return (a.size ?? 0) - (b.size ?? 0);
+      }
+      if (sortBy === "name") {
+        return a.projectName.localeCompare(b.projectName);
+      }
+      if (sortBy === "date") {
+        const dateA = a.lastModified ? new Date(a.lastModified).getTime() : 0;
+        const dateB = b.lastModified ? new Date(b.lastModified).getTime() : 0;
+        return dateB - dateA;
+      }
+      return 0;
+    });
+  }, [items, searchQuery, sortBy, sizeThreshold]);
+
+  const rowVirtualizer = useVirtualizer({
+    count: sortedAndFilteredItems.length,
+    getScrollElement: () => parentRef.current,
+    estimateSize: () => 46,
+    overscan: 10,
+  });
+
+  // Sync with defaultSort if it changes (e.g. from Command Palette)
+  useEffect(() => {
+    setSortBy(defaultSort);
+  }, [defaultSort]);
 
   // Auto-scroll terminal logs
   useEffect(() => {
@@ -53,14 +113,8 @@ export const Dashboard: React.FC = () => {
   const activeItems = items.filter(item => !item.deleted);
   const selectedItems = activeItems.filter(item => item.checked);
   
-  const filteredItems = activeItems.filter(
-    item =>
-      item.projectName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      item.path.toLowerCase().includes(searchQuery.toLowerCase())
-  );
-
-  const allChecked = filteredItems.length > 0 && filteredItems.every(i => i.checked);
-  const someChecked = filteredItems.length > 0 && filteredItems.some(i => i.checked) && !allChecked;
+  const allChecked = sortedAndFilteredItems.length > 0 && sortedAndFilteredItems.every(i => i.checked);
+  const someChecked = sortedAndFilteredItems.length > 0 && sortedAndFilteredItems.some(i => i.checked) && !allChecked;
 
   const handleToggleAll = () => {
     toggleAllItems(!allChecked);
@@ -91,11 +145,11 @@ export const Dashboard: React.FC = () => {
   const getLogColor = (log: string) => {
     if (log.startsWith("[SUCCESS]")) return "text-white font-medium";
     if (log.startsWith("[FOUND]")) return "text-white/90";
-    if (log.startsWith("[EXCLUDED]")) return "text-muted/80";
+    if (log.startsWith("[EXCLUDED]")) return "text-muted-foreground/80";
     if (log.startsWith("[DELETING]")) return "text-white/70";
     if (log.startsWith("[SYSTEM]")) return "text-white/60";
     if (log.startsWith("[DRY-RUN]")) return "text-white/80";
-    return "text-muted";
+    return "text-muted-foreground";
   };
 
   return (
@@ -160,7 +214,7 @@ export const Dashboard: React.FC = () => {
                 {status === "paused" && "Analysis Paused"}
                 {status === "cleaning" && "Executing Sweeping Sequence"}
               </span>
-              <span className="text-muted font-mono">
+              <span className="text-muted-foreground font-mono">
                 {getProgressValue()}%
               </span>
             </div>
@@ -173,11 +227,11 @@ export const Dashboard: React.FC = () => {
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <Card className="hover:border-border/80 transition-colors">
           <CardContent className="p-4 flex items-center gap-4">
-            <div className="text-muted">
+            <div className="text-muted-foreground">
               <HardDrive className="w-5 h-5" />
             </div>
             <div>
-              <p className="text-2xs text-muted uppercase font-semibold tracking-wider">Reclaimable</p>
+              <p className="text-2xs text-muted-foreground uppercase font-semibold tracking-wider">Reclaimable</p>
               <h3 className="text-lg font-bold text-white font-mono mt-0.5">
                 {formatBytes(stats.spaceReclaimable)}
               </h3>
@@ -187,11 +241,11 @@ export const Dashboard: React.FC = () => {
 
         <Card className="hover:border-border/80 transition-colors">
           <CardContent className="p-4 flex items-center gap-4">
-            <div className="text-muted">
+            <div className="text-muted-foreground">
               <ShieldCheck className="w-5 h-5" />
             </div>
             <div>
-              <p className="text-2xs text-muted uppercase font-semibold tracking-wider">Storage Cleaned</p>
+              <p className="text-2xs text-muted-foreground uppercase font-semibold tracking-wider">Storage Cleaned</p>
               <h3 className="text-lg font-bold text-white font-mono mt-0.5">
                 {formatBytes(stats.spaceCleaned)}
               </h3>
@@ -201,11 +255,11 @@ export const Dashboard: React.FC = () => {
 
         <Card className="hover:border-border/80 transition-colors">
           <CardContent className="p-4 flex items-center gap-4">
-            <div className="text-muted">
+            <div className="text-muted-foreground">
               <FolderDot className="w-5 h-5" />
             </div>
             <div>
-              <p className="text-2xs text-muted uppercase font-semibold tracking-wider">Folders Scanned</p>
+              <p className="text-2xs text-muted-foreground uppercase font-semibold tracking-wider">Folders Scanned</p>
               <h3 className="text-lg font-bold text-white font-mono mt-0.5">
                 {stats.totalFoldersScanned}
               </h3>
@@ -215,11 +269,11 @@ export const Dashboard: React.FC = () => {
 
         <Card className="hover:border-border/80 transition-colors">
           <CardContent className="p-4 flex items-center gap-4">
-            <div className="text-muted">
+            <div className="text-muted-foreground">
               <Clock className="w-5 h-5" />
             </div>
             <div>
-              <p className="text-2xs text-muted uppercase font-semibold tracking-wider">Duration</p>
+              <p className="text-2xs text-muted-foreground uppercase font-semibold tracking-wider">Duration</p>
               <h3 className="text-lg font-bold text-white font-mono mt-0.5">
                 {formatDuration(stats.elapsedTime)}
               </h3>
@@ -231,19 +285,36 @@ export const Dashboard: React.FC = () => {
       {/* Main List Section */}
       <Card className="flex-1 flex flex-col min-h-[300px]">
         <div className="p-4 border-b border-border/50 flex flex-col md:flex-row md:items-center justify-between gap-3">
-          {/* Search */}
-          <div className="relative flex-1 max-w-sm">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted" />
-            <input
-              type="text"
-              placeholder="Filter by project or path..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-secondary text-sm text-foreground placeholder-muted border border-border rounded-md py-2 pl-9 pr-4 focus:outline-none focus:border-white/40 focus:ring-0"
-            />
+          {/* Search and Filters */}
+          <div className="flex flex-1 items-center gap-3 max-w-xl">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+              <input
+                type="text"
+                placeholder="Filter by project or path..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full bg-[#121212] text-sm text-foreground placeholder-muted-foreground border border-[#2a2a2a] rounded-md py-2 pl-9 pr-4 focus:outline-none focus:border-white/40 focus:ring-0"
+              />
+            </div>
+            
+            <select
+              value={sizeThreshold ?? ""}
+              onChange={(e) => {
+                const val = e.target.value;
+                setSizeThreshold(val ? Number(val) : null);
+              }}
+              className="bg-[#121212] text-xs text-foreground border border-[#2a2a2a] rounded-md py-2.5 px-3 focus:outline-none focus:border-white/40 cursor-pointer"
+            >
+              <option value="">All Sizes</option>
+              <option value={100 * 1024 * 1024}>&gt; 100 MB</option>
+              <option value={500 * 1024 * 1024}>&gt; 500 MB</option>
+              <option value={1024 * 1024 * 1024}>&gt; 1 GB</option>
+              <option value={5 * 1024 * 1024 * 1024}>&gt; 5 GB</option>
+            </select>
           </div>
 
-          <div className="flex items-center gap-4 text-xs text-muted">
+          <div className="flex items-center gap-4 text-xs text-muted-foreground">
             <div>
               Total: <span className="text-white font-mono font-semibold">{activeItems.length}</span> projects
             </div>
@@ -254,96 +325,290 @@ export const Dashboard: React.FC = () => {
         </div>
 
         {/* Directory List Table */}
-        <div className="flex-1 overflow-y-auto max-h-[400px]">
-          {filteredItems.length === 0 ? (
-            <div className="h-full flex flex-col items-center justify-center text-muted-foreground p-8 space-y-3">
-              <FolderDot className="w-12 h-12 text-muted-foreground/35" />
-              <div className="text-center">
-                <p className="text-sm font-semibold">No node_modules folders available</p>
-                <p className="text-xs text-muted-foreground/70 mt-1">
-                  {status === "idle"
-                    ? "Click 'Start Full Scan' above to scan your local drive paths."
-                    : "No search results match your criteria."}
-                </p>
+        <div className="flex-1 flex flex-col min-h-0 bg-[#0c0c0c] rounded-b-lg">
+          {sortedAndFilteredItems.length === 0 ? (
+            (() => {
+              const isNoRoots = settings.searchRoots.length === 0;
+              const isScanningNoItems = status === "scanning" && items.length === 0;
+              const isWorkspaceClean = status === "completed" && items.length === 0;
+              const isIdleWithRoots = status === "idle" && settings.searchRoots.length > 0;
+              const isSearchEmpty = items.length > 0 && sortedAndFilteredItems.length === 0;
+
+              if (isNoRoots) {
+                return (
+                  <div className="h-[300px] flex flex-col items-center justify-center text-muted-foreground p-8 space-y-4">
+                    <FolderDot className="w-12 h-12 text-muted-foreground/35" />
+                    <div className="text-center max-w-sm">
+                      <p className="text-sm font-semibold text-white">No scan locations configured</p>
+                      <p className="text-xs text-muted-foreground/75 mt-1">
+                        Add a root folder to scan for node_modules.
+                      </p>
+                    </div>
+                    <div className="flex gap-2 w-full max-w-xs justify-center pt-2">
+                      <form onSubmit={async (e) => {
+                        e.preventDefault();
+                        const form = e.currentTarget;
+                        const input = form.elements.namedItem("pathInput") as HTMLInputElement;
+                        const path = input.value.trim();
+                        if (path) {
+                          await addSearchRoot(path);
+                          input.value = "";
+                        }
+                      }} className="flex gap-2 w-full">
+                        <input
+                          name="pathInput"
+                          type="text"
+                          placeholder="e.g. C:\code"
+                          className="flex-1 bg-[#121212] text-xs text-foreground placeholder-muted-foreground border border-[#2a2a2a] rounded-md py-2 px-3 focus:outline-none focus:border-white/40"
+                        />
+                        <Button type="submit" variant="primary" size="sm">
+                          <Plus className="w-3.5 h-3.5" /> Add
+                        </Button>
+                      </form>
+                    </div>
+                  </div>
+                );
+              }
+
+              if (isScanningNoItems) {
+                return (
+                  <div className="w-full text-left flex flex-col min-h-0 flex-1">
+                    <div className="grid grid-cols-[40px_160px_1fr_130px_140px] items-center border-b border-[#2a2a2a] text-muted-foreground text-xs uppercase bg-[#121212]/40 font-semibold select-none py-3 px-4 flex-shrink-0">
+                      <div className="w-10">
+                        <Square className="w-4 h-4 opacity-30" />
+                      </div>
+                      <div className="pl-2">Project</div>
+                      <div className="pl-4">Directory Path</div>
+                      <div className="w-full text-right pr-4">Size</div>
+                      <div className="w-full text-right pr-4">Last Modified</div>
+                    </div>
+                    <div className="flex-1 overflow-y-auto max-h-[400px] divide-y divide-[#1e1e1e] relative">
+                      {Array.from({ length: 5 }).map((_, i) => (
+                        <div key={i} className="grid grid-cols-[40px_160px_1fr_130px_140px] items-center border-b border-[#1e1e1e]/60 py-3.5 px-4 animate-pulse">
+                          <div className="w-4 h-4 bg-[#1a1a1a] rounded" />
+                          <div className="h-3.5 bg-[#1a1a1a] rounded w-24 pl-2" />
+                          <div className="h-3.5 bg-[#1a1a1a] rounded w-2/3 pl-4" />
+                          <div className="h-3.5 bg-[#1a1a1a] rounded w-16 justify-self-end pr-4" />
+                          <div className="h-3.5 bg-[#1a1a1a] rounded w-20 justify-self-end pr-4" />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              }
+
+              if (isWorkspaceClean) {
+                return (
+                  <div className="h-[300px] flex flex-col items-center justify-center text-muted-foreground p-8 space-y-3">
+                    <ShieldCheck className="w-12 h-12 text-white" />
+                    <div className="text-center max-w-sm">
+                      <p className="text-sm font-semibold text-white">Drive is completely clean!</p>
+                      <p className="text-xs text-muted-foreground/75 mt-1 font-mono">
+                        No node_modules folders detected in your scan locations. Excellent!
+                      </p>
+                    </div>
+                  </div>
+                );
+              }
+
+              if (isIdleWithRoots) {
+                return (
+                  <div className="h-[300px] flex flex-col items-center justify-center text-muted-foreground p-8 space-y-4">
+                    <HardDrive className="w-12 h-12 text-muted-foreground/35" />
+                    <div className="text-center max-w-sm">
+                      <p className="text-sm font-semibold text-white">Ready for Scanning</p>
+                      <p className="text-xs text-muted-foreground/75 mt-1">
+                        Start analyzing your local drive to search for old node_modules instances.
+                      </p>
+                    </div>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      className="mt-2"
+                      onClick={() => startScan()}
+                    >
+                      <Play className="w-3.5 h-3.5 mr-1" /> Start Full Scan
+                    </Button>
+                  </div>
+                );
+              }
+
+              if (isSearchEmpty) {
+                return (
+                  <div className="h-[300px] flex flex-col items-center justify-center text-muted-foreground p-8 space-y-3">
+                    <Search className="w-12 h-12 text-muted-foreground/35" />
+                    <div className="text-center max-w-sm">
+                      <p className="text-sm font-semibold text-white">No matches found</p>
+                      <p className="text-xs text-muted-foreground/75 mt-1">
+                        No scan matches your filter query or size threshold criteria.
+                      </p>
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="mt-2"
+                      onClick={() => {
+                        setSearchQuery("");
+                        setSizeThreshold(null);
+                      }}
+                    >
+                      Reset Search Filters
+                    </Button>
+                  </div>
+                );
+              }
+
+              // Fallback generic empty state
+              return (
+                <div className="h-[300px] flex flex-col items-center justify-center text-muted-foreground p-8 space-y-3">
+                  <FolderDot className="w-12 h-12 text-muted-foreground/35" />
+                  <div className="text-center">
+                    <p className="text-sm font-semibold text-white">No node_modules folders available</p>
+                    <p className="text-xs text-muted-foreground/70 mt-1">
+                      Start scanning or configure directories to see results.
+                    </p>
+                  </div>
+                </div>
+              );
+            })()
+          ) : (
+            <div className="w-full text-left flex flex-col min-h-0 flex-1">
+              {/* Sticky Table Header */}
+              <div className="grid grid-cols-[40px_160px_1fr_130px_140px] items-center border-b border-[#2a2a2a] text-muted-foreground text-xs uppercase bg-[#121212]/40 font-semibold select-none py-3 px-4 flex-shrink-0">
+                <div className="w-10">
+                  <button
+                    onClick={handleToggleAll}
+                    className="text-muted-foreground hover:text-white transition-colors cursor-pointer focus:outline-none"
+                  >
+                    {allChecked ? (
+                      <CheckSquare className="w-4 h-4 text-white" />
+                    ) : someChecked ? (
+                      <div className="w-4 h-4 bg-white/10 border border-white/40 rounded flex items-center justify-center">
+                        <div className="w-2 h-0.5 bg-white" />
+                      </div>
+                    ) : (
+                      <Square className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
+                <div 
+                  className="cursor-pointer hover:text-white transition-colors pl-2"
+                  onClick={() => setSortBy(sortBy === "name" ? "size-desc" : "name")}
+                >
+                  <div className="flex items-center gap-1">
+                    Project
+                    {sortBy === "name" && <ChevronDown className="w-3.5 h-3.5 text-white" />}
+                  </div>
+                </div>
+                <div className="pl-4">Directory Path</div>
+                <div 
+                  className="w-full text-right cursor-pointer hover:text-white transition-colors pr-4"
+                  onClick={() => setSortBy(sortBy === "size-desc" ? "size-asc" : "size-desc")}
+                >
+                  <div className="flex items-center justify-end gap-1">
+                    Size
+                    {sortBy === "size-desc" && <ChevronDown className="w-3.5 h-3.5 text-white" />}
+                    {sortBy === "size-asc" && <ChevronUp className="w-3.5 h-3.5 text-white" />}
+                  </div>
+                </div>
+                <div 
+                  className="w-full text-right cursor-pointer hover:text-white transition-colors pr-4"
+                  onClick={() => setSortBy(sortBy === "date" ? "size-desc" : "date")}
+                >
+                  <div className="flex items-center justify-end gap-1">
+                    Last Modified
+                    {sortBy === "date" && <ChevronDown className="w-3.5 h-3.5 text-white" />}
+                  </div>
+                </div>
+              </div>
+
+              {/* Scrollable Container */}
+              <div 
+                ref={parentRef} 
+                className="flex-1 overflow-y-auto max-h-[400px] relative scrollbar-thin divide-y divide-[#1e1e1e]"
+                style={{ width: "100%" }}
+              >
+                <div
+                  style={{
+                    height: `${rowVirtualizer.getTotalSize()}px`,
+                    width: "100%",
+                    position: "relative",
+                  }}
+                >
+                  {rowVirtualizer.getVirtualItems().map((virtualRow) => {
+                    const item = sortedAndFilteredItems[virtualRow.index];
+                    return (
+                      <div
+                        key={item.id}
+                        style={{
+                          position: "absolute",
+                          top: 0,
+                          left: 0,
+                          width: "100%",
+                          height: `${virtualRow.size}px`,
+                          transform: `translateY(${virtualRow.start}px)`,
+                        }}
+                        className={`grid grid-cols-[40px_160px_1fr_130px_140px] items-center hover:bg-secondary/40 border-b border-[#1e1e1e]/60 transition-colors group cursor-pointer text-xs py-3 px-4 ${
+                          item.checked ? "bg-secondary/20" : ""
+                        }`}
+                        onClick={() => toggleItem(item.id)}
+                      >
+                        <div className="w-10" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            onClick={() => toggleItem(item.id)}
+                            className="text-muted-foreground hover:text-white transition-colors focus:outline-none"
+                          >
+                            {item.checked ? (
+                              <CheckSquare className="w-4 h-4 text-white" />
+                            ) : (
+                              <Square className="w-4 h-4" />
+                            )}
+                          </button>
+                        </div>
+                        <div className="font-semibold text-white truncate max-w-[150px] flex items-center gap-2 pl-2">
+                          <FileCode className="w-3.5 h-3.5 text-muted-foreground/60 group-hover:text-white transition-colors" />
+                          {item.projectName}
+                        </div>
+                        <div className="font-mono text-muted-foreground/80 group-hover:text-foreground transition-colors select-text truncate pl-4 pr-2">
+                          <div className="flex items-center justify-between gap-2 min-w-0">
+                            <span className="truncate" title={item.path}>{truncatePath(item.path)}</span>
+                            <div className="opacity-0 group-hover:opacity-100 flex items-center gap-1.5 transition-opacity flex-shrink-0">
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openInExplorer(item.path);
+                                }}
+                                className="p-1 rounded text-muted-foreground hover:text-white hover:bg-[#1a1a1a] border border-transparent hover:border-[#2a2a2a] transition-all cursor-pointer"
+                                title="Open in Explorer"
+                              >
+                                <FolderOpen className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                        <div className="text-right font-mono font-semibold text-white pr-4">
+                          {item.size === null ? (
+                            <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-secondary border border-border text-muted-foreground text-3xs font-medium animate-pulse">
+                              <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground animate-pulse" />
+                              Calculating...
+                            </div>
+                          ) : (
+                            formatBytes(item.size)
+                          )}
+                        </div>
+                        <div className="text-right text-muted-foreground font-mono pr-4">
+                          {item.lastModified === null ? (
+                            <span className="text-muted-foreground/40 italic">pending...</span>
+                          ) : (
+                            item.lastModified
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             </div>
-          ) : (
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-border/40 text-muted text-xs uppercase bg-secondary/40 font-semibold">
-                  <th className="py-3 px-4 w-10">
-                    <button
-                      onClick={handleToggleAll}
-                      className="text-muted hover:text-white transition-colors"
-                    >
-                      {allChecked ? (
-                        <CheckSquare className="w-4 h-4 text-white" />
-                      ) : someChecked ? (
-                        <div className="w-4 h-4 bg-white/10 border border-white/40 rounded flex items-center justify-center">
-                          <div className="w-2 h-0.5 bg-white" />
-                        </div>
-                      ) : (
-                        <Square className="w-4 h-4" />
-                      )}
-                    </button>
-                  </th>
-                  <th className="py-3 px-2">Project</th>
-                  <th className="py-3 px-4">Directory Path</th>
-                  <th className="py-3 px-4 w-28 text-right">Size</th>
-                  <th className="py-3 px-4 w-28 text-right">Last Modified</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border/20 text-xs">
-                {filteredItems.map((item) => (
-                  <tr
-                    key={item.id}
-                    className={`hover:bg-secondary/40 transition-colors group cursor-pointer ${
-                      item.checked ? "bg-secondary/20" : ""
-                    }`}
-                    onClick={() => toggleItem(item.id)}
-                  >
-                    <td className="py-3 px-4" onClick={(e) => e.stopPropagation()}>
-                      <button
-                        onClick={() => toggleItem(item.id)}
-                        className="text-muted hover:text-white transition-colors"
-                      >
-                        {item.checked ? (
-                          <CheckSquare className="w-4 h-4 text-white" />
-                        ) : (
-                          <Square className="w-4 h-4" />
-                        )}
-                      </button>
-                    </td>
-                    <td className="py-3 px-2 font-semibold text-white max-w-[120px] truncate">
-                      <div className="flex items-center gap-2">
-                        <FileCode className="w-3.5 h-3.5 text-muted/60 group-hover:text-white transition-colors" />
-                        {item.projectName}
-                      </div>
-                    </td>
-                    <td className="py-3 px-4 font-mono text-muted/80 group-hover:text-foreground transition-colors select-text">
-                      {truncatePath(item.path)}
-                    </td>
-                    <td className="py-3 px-4 text-right font-mono font-semibold text-white">
-                      {item.size === null ? (
-                        <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-secondary border border-border text-muted text-3xs font-medium animate-pulse">
-                          <span className="w-1.5 h-1.5 rounded-full bg-muted animate-pulse" />
-                          Calculating...
-                        </div>
-                      ) : (
-                        formatBytes(item.size)
-                      )}
-                    </td>
-                    <td className="py-3 px-4 text-right text-muted-foreground font-mono">
-                      {item.lastModified === null ? (
-                        <span className="text-muted-foreground/40 italic">pending...</span>
-                      ) : (
-                        item.lastModified
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
           )}
         </div>
       </Card>
@@ -354,7 +619,7 @@ export const Dashboard: React.FC = () => {
           className="px-4 py-2 border-b border-border flex items-center justify-between cursor-pointer select-none bg-[#0a0a0a]"
           onClick={() => setShowConsole(!showConsole)}
         >
-          <div className="flex items-center gap-2 text-xs font-semibold text-muted">
+          <div className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
             <Terminal className="w-3.5 h-3.5 text-white" />
             Sweeper STDOUT Terminal Output
             {logs.length > 0 && (
@@ -370,15 +635,15 @@ export const Dashboard: React.FC = () => {
                   e.stopPropagation();
                   clearLogs();
                 }}
-                className="text-2xs text-muted hover:text-white transition-colors mr-2 px-1 py-0.5 bg-secondary border border-border rounded"
+                className="text-2xs text-muted-foreground hover:text-white transition-colors mr-2 px-1 py-0.5 bg-secondary border border-border rounded"
               >
                 Clear Output
               </button>
             )}
             {showConsole ? (
-              <ChevronDown className="w-3.5 h-3.5 text-muted" />
+              <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />
             ) : (
-              <ChevronUp className="w-3.5 h-3.5 text-muted" />
+              <ChevronUp className="w-3.5 h-3.5 text-muted-foreground" />
             )}
           </div>
         </div>
@@ -386,13 +651,13 @@ export const Dashboard: React.FC = () => {
         {showConsole && (
           <div className="p-3 bg-[#000000] h-[150px] overflow-y-auto font-mono text-2xs leading-relaxed space-y-1.5 border-t border-border/40">
             {logs.length === 0 ? (
-              <div className="text-muted/45 italic flex items-center justify-center h-full">
+              <div className="text-muted-foreground/45 italic flex items-center justify-center h-full">
                 Console empty. Scanning will pipe stdout here...
               </div>
             ) : (
               logs.map((log, idx) => (
                 <div key={idx} className={getLogColor(log)}>
-                  <span className="text-muted/50 select-none mr-2 font-mono">{`[${idx + 1}]`}</span>
+                  <span className="text-muted-foreground/50 select-none mr-2 font-mono">{`[${idx + 1}]`}</span>
                   {log}
                 </div>
               ))

@@ -51,6 +51,10 @@ interface ScannerState {
   failedPaths: string[];
   toasts: ToastMessage[];
 
+  // Scanned Roots Persistence
+  lastScannedAt: Record<string, string>;
+  currentScanTargets: string[];
+
   // Actions
   startScan: (specificRoots?: string[]) => void;
   pauseScan: () => void;
@@ -76,6 +80,8 @@ interface ScannerState {
   loadSearchRoots: () => Promise<void>;
   addSearchRoot: (path: string) => Promise<void>;
   removeSearchRoot: (path: string) => Promise<void>;
+  loadLastScannedAt: () => Promise<void>;
+  openInExplorer: (path: string) => Promise<void>;
 
   // Tauri Event Bridge updates (single updates)
   addScannedItem: (item: ScannedItem) => void;
@@ -164,6 +170,10 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
     searchRoots: ["C:\\Users\\Developer", "D:\\Work", "E:\\Backup"],
   },
   logs: [],
+
+  // Scanned Roots Persistence
+  lastScannedAt: {},
+  currentScanTargets: [],
 
   // Deletion and Toasts default state
   deleteStatus: "idle",
@@ -564,8 +574,20 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
         .reduce((acc, curr) => acc + (curr.size ?? 0), 0);
 
       let summary = "";
+      let nextLastScanned = { ...state.lastScannedAt };
+
       if (status === "completed") {
         summary = `[SUCCESS] Filesystem indexing completed. Scanned ${state.stats.totalFoldersScanned} folders. Found ${state.items.length} node_modules directories.`;
+        const now = new Date().toISOString();
+        state.currentScanTargets.forEach((target) => {
+          nextLastScanned[target] = now;
+        });
+
+        if (isTauri()) {
+          invoke("save_last_scanned_at", { lastScannedAt: nextLastScanned }).catch((err) => {
+            console.error("Failed to save last scanned timestamps:", err);
+          });
+        }
       } else if (status === "cancelled") {
         summary = `[SYSTEM] Filesystem indexing aborted by developer request.`;
       }
@@ -577,6 +599,7 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
           spaceReclaimable: finalReclaimable,
         },
         logs: [...state.logs, summary],
+        lastScannedAt: nextLastScanned,
       };
     });
   },
@@ -650,6 +673,7 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
       set({
         status: "scanning",
         items: [],
+        currentScanTargets: targets,
         stats: {
           totalFoldersScanned: 0,
           spaceReclaimable: 0,
@@ -685,6 +709,7 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
     set({
       status: "scanning",
       items: [],
+      currentScanTargets: targets,
       stats: {
         totalFoldersScanned: 0,
         spaceReclaimable: 0,
@@ -924,12 +949,38 @@ export const useScannerStore = create<ScannerState>((set, get) => ({
       },
     }));
   },
+
+  loadLastScannedAt: async () => {
+    if (isTauri()) {
+      try {
+        const lastScanned = await invoke<Record<string, string>>("load_last_scanned_at");
+        if (lastScanned) {
+          set({ lastScannedAt: lastScanned });
+        }
+      } catch (err) {
+        console.error("Failed to load last scanned timestamps:", err);
+      }
+    }
+  },
+
+  openInExplorer: async (path: string) => {
+    if (isTauri()) {
+      try {
+        await invoke("open_in_explorer", { path });
+      } catch (err) {
+        console.error("Failed to open path in explorer:", err);
+      }
+    } else {
+      console.log("Mock open in explorer for path:", path);
+    }
+  },
 }));
 
 // Set up Global Tauri Event Listeners
 export const setupScannerListeners = async () => {
-  // Always load persisted search roots when scanner listeners are setup
+  // Always load persisted search roots and last scanned timestamps when scanner listeners are setup
   await useScannerStore.getState().loadSearchRoots();
+  await useScannerStore.getState().loadLastScannedAt();
 
   if (!isTauri()) return;
 

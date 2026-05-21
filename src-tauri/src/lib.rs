@@ -2,6 +2,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
+use std::collections::HashMap;
 use tauri::{AppHandle, Emitter, State, Manager};
 use serde::{Serialize, Deserialize};
 use walkdir::WalkDir;
@@ -19,6 +20,8 @@ pub struct ScanState {
 #[serde(rename_all = "camelCase")]
 struct AppConfig {
     scan_directories: Vec<String>,
+    #[serde(default)]
+    last_scanned_at: HashMap<String, String>,
 }
 
 #[allow(non_snake_case)]
@@ -194,9 +197,19 @@ fn get_config_path(app: &AppHandle) -> Result<PathBuf, String> {
 #[tauri::command]
 fn save_search_roots(app: AppHandle, roots: Vec<String>) -> Result<(), String> {
     let config_path = get_config_path(&app)?;
-    let config = AppConfig {
-        scan_directories: roots,
+    let mut config = if config_path.exists() {
+        let file = std::fs::File::open(&config_path).map_err(|e| e.to_string())?;
+        serde_json::from_reader(file).unwrap_or_else(|_| AppConfig {
+            scan_directories: Vec::new(),
+            last_scanned_at: HashMap::new(),
+        })
+    } else {
+        AppConfig {
+            scan_directories: Vec::new(),
+            last_scanned_at: HashMap::new(),
+        }
     };
+    config.scan_directories = roots;
     let file = std::fs::File::create(config_path).map_err(|e| e.to_string())?;
     serde_json::to_writer_pretty(file, &config).map_err(|e| e.to_string())?;
     Ok(())
@@ -211,6 +224,49 @@ fn load_search_roots(app: AppHandle) -> Result<Vec<String>, String> {
     let file = std::fs::File::open(config_path).map_err(|e| e.to_string())?;
     let config: AppConfig = serde_json::from_reader(file).map_err(|e| e.to_string())?;
     Ok(config.scan_directories)
+}
+
+#[tauri::command]
+fn save_last_scanned_at(app: AppHandle, last_scanned_at: HashMap<String, String>) -> Result<(), String> {
+    let config_path = get_config_path(&app)?;
+    let mut config = if config_path.exists() {
+        let file = std::fs::File::open(&config_path).map_err(|e| e.to_string())?;
+        serde_json::from_reader(file).unwrap_or_else(|_| AppConfig {
+            scan_directories: Vec::new(),
+            last_scanned_at: HashMap::new(),
+        })
+    } else {
+        AppConfig {
+            scan_directories: Vec::new(),
+            last_scanned_at: HashMap::new(),
+        }
+    };
+    config.last_scanned_at = last_scanned_at;
+    let file = std::fs::File::create(config_path).map_err(|e| e.to_string())?;
+    serde_json::to_writer_pretty(file, &config).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+fn load_last_scanned_at(app: AppHandle) -> Result<HashMap<String, String>, String> {
+    let config_path = get_config_path(&app)?;
+    if !config_path.exists() {
+        return Ok(HashMap::new());
+    }
+    let file = std::fs::File::open(config_path).map_err(|e| e.to_string())?;
+    let config: AppConfig = serde_json::from_reader(file).map_err(|e| e.to_string())?;
+    Ok(config.last_scanned_at)
+}
+
+#[tauri::command]
+fn open_in_explorer(path: String) -> Result<(), String> {
+    let p = Path::new(&path);
+    let target = if p.is_dir() { p } else { p.parent().unwrap_or(p) };
+    std::process::Command::new("explorer")
+        .arg(target.to_string_lossy().to_string())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 fn run_filesystem_scan(
@@ -632,6 +688,9 @@ pub fn run() {
             cancel_scan,
             save_search_roots,
             load_search_roots,
+            save_last_scanned_at,
+            load_last_scanned_at,
+            open_in_explorer,
             start_deletion,
             cancel_deletion
         ])

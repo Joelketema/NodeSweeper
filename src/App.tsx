@@ -1,11 +1,14 @@
 import React, { useState, useEffect } from "react";
 import { useScannerStore, setupScannerListeners } from "@/store/useScannerStore";
+import { useAppStore } from "@/store/useAppStore";
+import { Onboarding } from "@/features/onboarding/Onboarding";
 import { Dashboard } from "@/features/dashboard/Dashboard";
 import { Exclusions } from "@/features/exclusions/Exclusions";
 import { Settings } from "@/features/settings/Settings";
-import { formatBytes } from "@/lib/utils";
+import { formatBytes, formatRelativeTime } from "@/lib/utils";
 import { SweepModal } from "@/components/ui/SweepModal";
 import { ToastContainer } from "@/components/ui/ToastContainer";
+import { CommandPalette } from "@/components/ui/CommandPalette";
 import {
   Activity,
   ShieldAlert,
@@ -31,11 +34,14 @@ const App: React.FC = () => {
     settings, 
     addSearchRoot, 
     removeSearchRoot, 
-    startScan 
+    startScan,
+    lastScannedAt
   } = useScannerStore();
 
+  const { hasCompletedOnboarding } = useAppStore();
   const [isAddingLocation, setIsAddingLocation] = useState(false);
   const [newLocation, setNewLocation] = useState("");
+  const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
 
   const handleAddLocationSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -49,7 +55,49 @@ const App: React.FC = () => {
 
   useEffect(() => {
     setupScannerListeners();
-  }, []);
+
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      // Ctrl+K -> Toggle command palette
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setIsCommandPaletteOpen((prev) => !prev);
+      }
+
+      // Ctrl+Shift+S -> Start scan
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        startScan();
+      }
+
+      // Ctrl+1 -> Dashboard, Ctrl+2 -> Exclusions, Ctrl+3 -> Settings
+      if ((e.ctrlKey || e.metaKey) && e.key === "1") {
+        e.preventDefault();
+        setActiveTab("dashboard");
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key === "2") {
+        e.preventDefault();
+        setActiveTab("exclusions");
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key === "3") {
+        e.preventDefault();
+        setActiveTab("settings");
+      }
+    };
+
+    window.addEventListener("keydown", handleGlobalKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleGlobalKeyDown);
+    };
+  }, [startScan]);
+
+  if (!hasCompletedOnboarding) {
+    return (
+      <>
+        <Onboarding />
+        <ToastContainer />
+      </>
+    );
+  }
 
   return (
     <div className="flex h-screen w-screen bg-background text-foreground overflow-hidden font-sans border border-[#1f1f29] rounded-lg">
@@ -166,14 +214,21 @@ const App: React.FC = () => {
                       key={root}
                       className="group flex items-center justify-between px-2 py-1.5 rounded-md hover:bg-[#121212] border border-transparent hover:border-[#2a2a2a] transition-all duration-200"
                     >
-                      <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                        <Folder className="w-3 h-3 text-muted-foreground flex-shrink-0" />
-                        <span 
-                          className="text-muted-foreground group-hover:text-foreground transition-colors truncate select-text cursor-default"
-                          title={root}
-                        >
-                          {truncatedPath}
-                        </span>
+                      <div className="flex flex-col min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <Folder className="w-3 h-3 text-muted-foreground flex-shrink-0" />
+                          <span 
+                            className="text-muted-foreground group-hover:text-foreground transition-colors truncate select-text cursor-default font-semibold"
+                            title={root}
+                          >
+                            {truncatedPath}
+                          </span>
+                        </div>
+                        {lastScannedAt[root] && (
+                          <span className="text-[9px] text-muted-foreground/60 pl-[18px] mt-0.5 group-hover:text-muted-foreground transition-colors">
+                            Scanned {formatRelativeTime(lastScannedAt[root])}
+                          </span>
+                        )}
                       </div>
                       
                       {/* Action buttons shown on hover */}
@@ -289,7 +344,7 @@ const App: React.FC = () => {
             <span>Target OS: Windows x64</span>
           </div>
           <div>
-            <span>UTC 2026-05-21</span>
+            <span>UTC {new Date().toISOString().split("T")[0]}</span>
           </div>
         </footer>
       </main>
@@ -297,6 +352,11 @@ const App: React.FC = () => {
       {/* Deletion Overlays */}
       <SweepModal />
       <ToastContainer />
+      <CommandPalette
+        isOpen={isCommandPaletteOpen}
+        onClose={() => setIsCommandPaletteOpen(false)}
+        setActiveTab={setActiveTab}
+      />
     </div>
   );
 };

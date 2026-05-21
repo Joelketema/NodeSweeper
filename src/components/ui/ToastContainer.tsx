@@ -28,7 +28,7 @@ export const ToastContainer: React.FC = () => {
       case "warning":
         return {
           bg: "border-border bg-[#0c0c0c] text-white",
-          icon: <AlertTriangle className="w-4 h-4 text-muted flex-shrink-0" />,
+          icon: <AlertTriangle className="w-4 h-4 text-muted-foreground flex-shrink-0" />,
         };
       case "info":
       default:
